@@ -32,8 +32,8 @@ async function getWorker(): Promise<Worker> {
   return workerPromise;
 }
 
-/** 写真を読み取りやすく整える(白黒化・コントラスト強調・小さい写真は拡大) */
-async function prepare(file: File): Promise<HTMLCanvasElement> {
+/** 画像の読み込み(長辺 2400px 前後にそろえる。小さい画面写真は拡大、大きい写真は縮小) */
+async function loadGray(file: File): Promise<{ w: number; h: number; gray: Uint8ClampedArray }> {
   const url = await new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));
@@ -46,9 +46,7 @@ async function prepare(file: File): Promise<HTMLCanvasElement> {
     el.onerror = () => reject(new Error('この写真の形式は読み込めませんでした(JPEG/PNGをお試しください)'));
     el.src = url;
   });
-  // 文字が潰れない程度の大きさにそろえる(長辺 2400px 前後)
-  const target = 2400;
-  const scale = Math.min(2.5, target / Math.max(img.naturalWidth, img.naturalHeight));
+  const scale = Math.min(2.5, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.round(img.naturalWidth * scale);
   const h = Math.round(img.naturalHeight * scale);
   const canvas = document.createElement('canvas');
@@ -56,31 +54,122 @@ async function prepare(file: File): Promise<HTMLCanvasElement> {
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('写真を処理できませんでした');
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, w, h);
-  const data = ctx.getImageData(0, 0, w, h);
-  const px = data.data;
-  // 明るさの分布から自動でコントラストを広げる
-  let min = 255;
-  let max = 0;
-  for (let i = 0; i < px.length; i += 16) {
-    const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-    if (y < min) min = y;
-    if (y > max) max = y;
-  }
-  const range = Math.max(40, max - min);
-  for (let i = 0; i < px.length; i += 4) {
-    const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-    const v = Math.max(0, Math.min(255, ((y - min) / range) * 255));
-    px[i] = px[i + 1] = px[i + 2] = v;
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const gray = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) gray[j] = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+  return { w, h, gray };
+}
+
+function toCanvas(w: number, h: number, gray: Uint8ClampedArray): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const data = ctx.createImageData(w, h);
+  for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
+    data.data[i] = data.data[i + 1] = data.data[i + 2] = gray[j];
+    data.data[i + 3] = 255;
   }
   ctx.putImageData(data, 0, 0);
   return canvas;
+}
+
+/**
+ * 写真を読み取りやすく整える(要望: 精度向上)。2種類を作る:
+ * - norm: 影・色付きの背景を均した白黒(写真・文章向け)
+ * - clean: さらに2値化し、表の罫線を消したもの(表・画面の写真向け。罫線が文字と誤認されるのを防ぐ)
+ */
+async function prepare(file: File): Promise<{ norm: HTMLCanvasElement; clean: HTMLCanvasElement; plain: HTMLCanvasElement }> {
+  const { w, h, gray } = await loadGray(file);
+  // 背景の明るさ(大きな窓の平均。積分画像で高速に)を求めて割り算で均す
+  const k = (Math.floor(Math.max(w, h) / 12) | 1) >> 1; // 窓の半径
+  const W = w + 1;
+  const integral = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += gray[y * w + x];
+      integral[(y + 1) * W + x + 1] = integral[y * W + x + 1] + row;
+    }
+  }
+  const norm = new Uint8ClampedArray(w * h);
+  const hist = new Array<number>(256).fill(0);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - k);
+    const y1 = Math.min(h, y + k + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - k);
+      const x1 = Math.min(w, x + k + 1);
+      const sum = integral[y1 * W + x1] - integral[y0 * W + x1] - integral[y1 * W + x0] + integral[y0 * W + x0];
+      const bg = Math.max(1, sum / ((x1 - x0) * (y1 - y0)));
+      const v = Math.min(255, (gray[y * w + x] / bg) * 235);
+      norm[y * w + x] = v;
+      hist[v | 0]++;
+    }
+  }
+  // 大津の方法で白黒の境目を決める
+  const total = w * h;
+  let sumAll = 0;
+  for (let i = 0; i < 256; i++) sumAll += i * hist[i];
+  let wB = 0;
+  let sumB = 0;
+  let best = 0;
+  let thr = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += t * hist[t];
+    const between = wB * wF * (sumB / wB - (sumAll - sumB) / wF) ** 2;
+    if (between > best) {
+      best = between;
+      thr = t;
+    }
+  }
+  const ink = new Uint8Array(total); // 1=文字(黒)
+  for (let i = 0; i < total; i++) ink[i] = norm[i] <= thr ? 1 : 0;
+  // 長い横線・縦線(表の罫線)を消す
+  const mask = new Uint8Array(total);
+  const minH = Math.max(25, Math.floor(w / 25));
+  const minV = Math.max(25, Math.floor(h / 25));
+  for (let y = 0; y < h; y++) {
+    let start = -1;
+    for (let x = 0; x <= w; x++) {
+      const on = x < w && ink[y * w + x] === 1;
+      if (on && start < 0) start = x;
+      if (!on && start >= 0) {
+        if (x - start >= minH) for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) mask.fill(1, yy * w + start, yy * w + x);
+        start = -1;
+      }
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let start = -1;
+    for (let y = 0; y <= h; y++) {
+      const on = y < h && ink[y * w + x] === 1;
+      if (on && start < 0) start = y;
+      if (!on && start >= 0) {
+        if (y - start >= minV) for (let yy = start; yy < y; yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) mask[yy * w + xx] = 1;
+        start = -1;
+      }
+    }
+  }
+  const clean = new Uint8ClampedArray(total);
+  for (let i = 0; i < total; i++) clean[i] = ink[i] && !mask[i] ? 0 : 255;
+  return { norm: toCanvas(w, h, norm), clean: toCanvas(w, h, clean), plain: toCanvas(w, h, gray) };
 }
 
 /** 認識結果の整形: 日本語の文字間に入る余計な空白を詰め、全角英数字を半角にする */
 export function normalizeOcrText(raw: string): string {
   const cjk = '\\u3000-\\u30ff\\u3400-\\u9fff\\uff01-\\uff60';
   return raw
+    // 読み間違いが多い所を直す: 「量」が似た字に、年(2926→2026)・月(16月→10月)の0が別の数字に
+    .replace(/(電力|使用)[暑旦塁墨呈最]/g, '$1量')
+    .replace(/(?<![\d])2[0-9]([23]\d)\s*年/g, '20$1年')
+    .replace(/(?<![\d])1[6-9](?=\s*月)/g, '10')
     .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(new RegExp(`([${cjk}]) +(?=[${cjk}])`, 'g'), '$1')
     .replace(new RegExp(`([${cjk}]) +(?=[0-9])`, 'g'), '$1')
@@ -89,14 +178,27 @@ export function normalizeOcrText(raw: string): string {
     .trim();
 }
 
+/** 2回に分けて読む(要望: 精度向上)。結果は改ページ文字(\f)でつなぎ、項目の拾い出しで1回ごとに見て合わせる */
 export async function recognizeBill(file: File, onProgress: (p: number, status: string) => void): Promise<string> {
   progressHandler = onProgress;
   try {
     onProgress(0, '写真を整えています');
-    const canvas = await prepare(file);
+    const { norm, clean, plain } = await prepare(file);
     const worker = await getWorker();
-    const { data } = await worker.recognize(canvas);
-    return normalizeOcrText(data.text);
+    const { PSM } = await import('tesseract.js');
+    const texts: string[] = [];
+    // 1回目: 影を均した写真。段落ごとに自動判定(写真・文章向け)
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
+    texts.push(normalizeOcrText((await worker.recognize(norm)).data.text));
+    // 2回目: 罫線を消した白黒。1つのまとまりとして行ごとに読む(表・画面の写真向け)
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+    texts.push(normalizeOcrText((await worker.recognize(clean)).data.text));
+    // 拾えた項目が少ないときは、加工しない白黒でも読む(大きな太字の金額などは加工しないほうが読める)
+    if (extractBillFields(texts.join('\n\f\n')).length < 7) {
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+      texts.push(normalizeOcrText((await worker.recognize(plain)).data.text));
+    }
+    return texts.join('\n\f\n');
   } finally {
     progressHandler = null;
   }
@@ -112,6 +214,28 @@ export interface BillField {
  * 明細の書式は電力会社ごとに違うため、あくまで候補。必ず元のテキストと見比べて使う。
  */
 export function extractBillFields(text: string): BillField[] {
+  const parts = text.split('\f').map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return extractFromOne(text);
+  // 読み方の違う結果ごとに拾い、多く拾えたものを優先して、足りない項目を他から補う。番号は桁数が合うものを優先
+  const results = parts.map((p) => extractFromOne(p)).sort((a, b) => b.length - a.length);
+  // 項目ごとに「もっともらしさ」の点が高いほうを使う(番号は桁数、住所は番地の形、名前は変な記号が無いこと)
+  const score = (label: string, v: string) => {
+    if (label === '供給地点特定番号') return v.length === 22 ? 2 : 0;
+    if (label === '住所') return (/\d+-\d+|\d+丁目|\d+番/.test(v) ? 2 : 0) + (/[ぁ-んァ-ヶ]{3,}.?\./.test(v) || /\.\s?\S?$/.test(v) ? -1 : 0);
+    if (label === 'ご契約名義') return /[|｜\d]/.test(v) ? 0 : 1;
+    return 1;
+  };
+  const merged = new Map<string, string>();
+  for (const fields of results) {
+    for (const f of fields) {
+      const cur = merged.get(f.label);
+      if (cur === undefined || score(f.label, f.value) > score(f.label, cur)) merged.set(f.label, f.value);
+    }
+  }
+  return [...merged].map(([label, value]) => ({ label, value }));
+}
+
+function extractFromOne(text: string): BillField[] {
   const flat = text.replace(/\n/g, ' ');
   const out: BillField[] = [];
   const add = (label: string, re: RegExp, fmt: (m: RegExpMatchArray) => string = (m) => m[1]) => {
@@ -119,15 +243,70 @@ export function extractBillFields(text: string): BillField[] {
     if (m) out.push({ label, value: fmt(m).trim() });
   };
   // 供給地点特定番号(22桁。区切りの空白・ハイフンが入ることがある)
-  add('供給地点特定番号', /供給地点特定番号[^0-9]{0,10}((?:\d[\s-]?){21}\d)/, (m) => m[1].replace(/[\s-]/g, ''));
-  add('お客さま番号', /お客(?:さま|様)番号[^0-9A-Za-z]{0,6}([0-9A-Za-z][0-9A-Za-z\s-]{4,24}[0-9A-Za-z])/, (m) => m[1].replace(/\s/g, ''));
+  {
+    // 供給地点特定番号は必ず0から始まる(他の番号を巻き込んだものは使わない)
+    const m = flat.match(/供給地点特定番号[^0-9]{0,10}((?:\d[\s-]?){21}\d)/);
+    const d = m?.[1].replace(/[\s-]/g, '');
+    if (d && d.startsWith('0')) out.push({ label: '供給地点特定番号', value: d });
+  }
+  // ラベルが無い・読み崩れたときは、22桁の数字(0始まり)をそのまま拾う
+  if (!out.some((f) => f.label === '供給地点特定番号')) {
+    // 空白で区切った塊を、1つ・または数字だけの連続する塊をつなげて22桁(0始まり)になるものを探す
+    const toks = flat.split(/\s+/).map((t) => t.replace(/-/g, ''));
+    outer: for (let i = 0; i < toks.length; i++) {
+      let d = '';
+      for (let j = i; j < Math.min(toks.length, i + 6); j++) {
+        if (!/^\d+$/.test(toks[j])) break;
+        d += toks[j];
+        if (d.length === 22 && d.startsWith('0')) {
+          out.push({ label: '供給地点特定番号', value: d });
+          break outer;
+        }
+        if (d.length > 22) break;
+      }
+    }
+  }
+  add('お客さま番号', /お客(?:さま|様)(?:番号|No\.?)[^0-9A-Za-z]{0,20}([0-9A-Za-z][0-9A-Za-z\s-]{4,24}[0-9A-Za-z])/, (m) => m[1].replace(/\s/g, ''));
+  // 電力会社によっては「契約番号」がお客さま番号にあたる
+  if (!out.some((f) => f.label === 'お客さま番号')) {
+    add('お客さま番号', /(?<!請求先)契約番号[^0-9A-Za-z]{0,20}(\d[\d\s-]{4,20}\d)/, (m) => m[1].replace(/\s/g, ''));
+  }
   add('契約種別', /(?:ご?契約種別|契約メニュー|料金プラン|ご契約)[\s:：]*([^\s]{2,20}(?:電灯|電力|プラン|コース)[A-Za-zＡ-Ｚ]?)/);
-  add('契約容量・電力', /(?:契約(?:容量|電力|アンペア)|ご契約[^0-9]{0,4})[\s:：]*(\d+(?:\.\d+)?\s*(?:kVA|kW|A|ｋＶＡ|ｋＷ))/i);
+  // 契約電流 40A / ご契約容量等 12kW(間に「変更」などのボタン文字が入ることがある)/ 20kVA
+  add('契約容量・電力', /(?:契約(?:容量|電力|アンペア|電流)[^0-9]{0,24})(\d+(?:\.\d+)?\s*(?:kVA|kW|A)(?![A-Za-z]))/i, (m) => m[1].replace(/\s/g, ''));
+  if (!out.some((f) => f.label === '契約容量・電力')) {
+    add('契約容量・電力', /(?:基本[A-Z]?|プラン|でんき)[^0-9]{0,24}(\d{2,3}\s?A)(?![A-Za-z])/, (m) => m[1].replace(/\s/g, ''));
+  }
   // 読み取りで1文字崩れることがある(例: 使用和量)ので「使用」と「量」の間に1〜2文字を許す
-  add('使用量', /(?:使用.{0,2}量|使用電力量)[^0-9]{0,8}([\d,.]+)\s*kWh/i, (m) => `${m[1]} kWh`);
+  add('使用量', /(?:使用.{0,2}量(?:合計)?|使用電力量(?:合計)?)[^0-9]{0,10}([\d,.]+)\s*kWh/i, (m) => `${m[1].replace(/\.$/, '')} kWh`);
+  if (!out.some((f) => f.label === '使用量')) add('使用量', /([\d,]+)\s*kWh/i, (m) => `${m[1]} kWh`);
   // 金額のカンマがピリオドに読まれることがあるので直す(電気料金に小数は無い)
-  add('請求金額', /(?:請求.{0,3}金額|請求額|今月の(?:電気)?料金|お支払.{0,2}金額)[^0-9]{0,8}([\d,.]+)\s*円/, (m) => `${m[1].replace(/\./g, ',')} 円`);
-  add('使用期間', /(\d{1,2}月\d{1,2}日\s*[~〜～-]\s*\d{1,2}月\d{1,2}日)/);
+  add('請求金額', /(?:請求.{0,3}金額|請求額|今月の(?:電気)?料金|お支払.{0,2}金額|ご?利用金額)[^0-9]{0,12}([\d,.]+)\s*円/, (m) => `${m[1].replace(/\./g, ',')} 円`);
+  if (!out.some((f) => f.label === '請求金額')) add('請求金額', /(?:請求.{0,3}金額|ご?利用金額)[^0-9]{0,30}(\d{1,3}(?:,\d{3})+)/, (m) => `${m[1]} 円`);
+  // 明細の表の「料金合計 2,934」(円の字が付かない)
+  if (!out.some((f) => f.label === '請求金額')) add('請求金額', /料金合計[^0-9]{0,10}(\d[\d,.]*)/, (m) => `${m[1].replace(/[.,]+(?=\d{3}\b)/g, ',')} 円`);
+  // 「2026年9月28日 ~ 2026年10月25日」「9月28日〜10月25日」「8/26〜9/25」(年は付けずに M月D日〜M月D日 で出す)
+  {
+    const m =
+      flat.match(/(?:\d{4,5}年\s*)?(\d{1,2})月\s*(\d{1,2})日\s*[~〜～ー一-]+\s*(?:\d{4,5}年\s*)?(\d{1,2})月\s*(\d{1,2})日/) ??
+      flat.match(/(?:使用|算定)期間[^0-9]{0,6}(\d{1,2})\/(\d{1,2})\s*[~〜～ー一-]+\s*(\d{1,2})\/(\d{1,2})/);
+    if (m) {
+      const sm = Number(m[1]);
+      const sd = Number(m[2]);
+      const ed = Number(m[4]);
+      // 使用期間は約1か月。読み間違い(10月→1月)で合わないときは、10・11・12月に直して合うものを使う
+      const span = (a: number, b: number) => {
+        const days = (new Date(2001, b - 1, ed).getTime() - new Date(2001, a - 1, sd).getTime()) / 86400000;
+        return days < 0 ? days + 365 : days;
+      };
+      let em = Number(m[3]);
+      if (!(span(sm, em) >= 20 && span(sm, em) <= 45)) {
+        const fix = [em + 10, 10, 11, 12].find((c) => c >= 1 && c <= 12 && span(sm, c) >= 20 && span(sm, c) <= 45);
+        if (fix) em = fix;
+      }
+      if (sm >= 1 && sm <= 12 && em >= 1 && em <= 12) out.push({ label: '使用期間', value: `${sm}月${sd}日~${em}月${ed}日` });
+    }
+  }
   add('検針日', /検針(?:日|月日)[\s:：]*((?:\d{4}年)?\d{1,2}月\d{1,2}日)/);
   // 契約電力会社(要望: 電力会社名と思われるものを拾う)。主要な社名を優先し、無ければ「○○電力/でんき/エナジー」などの社名らしい語
   {
@@ -142,37 +321,74 @@ export function extractBillFields(text: string): BillField[] {
     } else {
       // 社名でない電力の用語(使用電力量・契約電力など)は除外する
       const NOT_COMPANY = /^(?:ご?使用|契約|基本|最大|最低|従量|電力量|発電|再エネ|燃料|託送|供給|お?支払|今月|前月|前年|合計|請求|料金|低圧|高圧|動力|電灯|夜間|昼間|力率|割引|検針|計量|需要|購入|ご)/;
-      const re = /((?:株式会社|[(（]株[)）])?\s*[^\s:：、。・,0-9()（）「」【】]{1,14}(?:電力|でんき|電気|エナジー|エネルギー|パワー|ガス)(?:株式会社|[(（]株[)）])?)/g;
+      const re = /((?:株式会社|[(（]株[)）])?\s*[^\s:：、。・,0-9()（）「」【】]{1,14}(?:電力|エナジー|パワー|ガス)(?:株式会社|[(（]株[)）])?)/g;
       for (const m of flat.matchAll(re)) {
         const name = m[1].replace(/\s+/g, '').replace(/^(?:株式会社|[(（]株[)）])/, '').replace(/(?:株式会社|[(（]株[)）])$/, '');
-        if (name.length >= 3 && !NOT_COMPANY.test(name) && !/(?:電力量|使用電力|契約電力)/.test(name)) {
+        // 文章の一部(「…以降に電気」「再生可能エネルギー」など)を社名と間違えない: 助詞を含むもの・ふつうの言葉は除く
+        if (name.length >= 3 && !NOT_COMPANY.test(name) && !/(?:電力量|使用電力|契約電力|再生|可能|以降|廃止|見直し|ご使用|エネルギー$)/.test(name) && !/[にをがはの]/.test(name)) {
           out.push({ label: '契約電力会社', value: name });
           break;
         }
       }
     }
   }
-  // ご契約名義(要望)。「ご契約名義」「契約者名」「お客さま名」などの見出しの後ろ、無ければ「○○ 様」の行
+  // ご契約名義(要望)。「ご契約名義」「ご契約者さま名義(漢字)」「ご使用者」などの見出しの後ろ(次の行のこともある)、無ければ「○○ 様」の行。
+  // (カナ) の見出しは別項目としてフリガナへ入れる
   {
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-    const LABEL = /(?:ご?契約名義|ご?契約者(?:名|様|氏名)?|お客(?:さま|様)(?:名|氏名)|ご?名義(?:人)?|お名前)\s*[:：]?\s*/;
+    const LABEL = /(?:ご?契約名義|ご?契約者(?:さま|様)?(?:氏?名義?)?|お客(?:さま|様)(?:名|氏名)|ご?名義(?:人)?|ご使用者|お名前)\s*(?:[(（][^)）]{1,4}[)）])?\s*[:：]?\s*/;
+    const strip = (v: string) => v.replace(/\s*(?:様|殿)\s*$/, '').trim();
+    const bad = /番号|住所|電話|\d{4,}|プラン|契約情報|電流|容量|電力|料金|供給|地点|[|｜]|^\s*[(（]/;
     let name: string | null = null;
-    for (let i = 0; i < lines.length && !name; i++) {
+    let kana: string | null = null;
+    for (let i = 0; i < lines.length; i++) {
       const m = lines[i].match(LABEL);
-      if (!m) continue;
-      const rest = lines[i].slice((m.index ?? 0) + m[0].length).replace(/\s*(?:様|殿)\s*$/, '').trim();
-      // 見出しだけの行なら次の行が名前
-      const cand = rest || (lines[i + 1] ?? '').replace(/\s*(?:様|殿)\s*$/, '').trim();
-      if (cand && !/番号|住所|電話|\d{4,}/.test(cand)) name = cand.split(/\s{2,}/)[0];
+      // 担当者・送付先の名前は契約名義ではない
+      if (!m || /担当|送付先/.test(lines[i])) continue;
+      const isKana = /[(（](?:カナ|フリガナ|ふりがな)[)）]/.test(lines[i]);
+      const rest = strip(lines[i].slice((m.index ?? 0) + m[0].length));
+      let cand = rest || strip(lines[i + 1] ?? '');
+      // 表の形(見出しの行がまとまって並び、名前は少し下)のときは、見出しでない漢字だけの行を探す
+      if (!isKana && !name && (!cand || bad.test(cand))) {
+        const near = lines.slice(i + 1, i + 6).find((l) => /^[一-龥ぁ-んァ-ヶー々\s]{2,12}$/.test(l) && !/契約|電流|容量|電力|番号|料金|供給|地点|情報|プラン|でんき|ご|使用|場所|名義|住所/.test(l));
+        if (near) cand = near;
+      }
+      if (!cand || bad.test(cand)) continue;
+      const v = cand.split(/\s{3,}/)[0].trim();
+      // フリガナはカタカナが大半のものだけ(読み崩れた文字列は入れない)
+      if (isKana) {
+        const k = v.replace(/\s/g, '');
+        if (k && (k.match(/[ァ-ヶー]/g)?.length ?? 0) / k.length >= 0.8) kana ??= v;
+      } else name ??= v;
     }
     if (!name) {
-      const sama = lines.find((l) => /(?:様|殿)\s*$/.test(l) && !/お客(?:さま|様)$|皆様|各位/.test(l) && l.replace(/\s*(?:様|殿)\s*$/, '').length >= 2);
-      if (sama) name = sama.replace(/\s*(?:様|殿)\s*$/, '').replace(/^.*?[:：]\s*/, '').trim();
+      const sama = lines.find((l) => /(?:様|殿)\s*$/.test(l) && !/[|｜]/.test(l) && !/^ご/.test(l) && !/お客(?:さま|様)$|皆様|各位/.test(l) && l.replace(/\s*(?:様|殿)\s*$/, '').length >= 2);
+      if (sama) name = strip(sama).replace(/^.*?[:：]\s*/, '').trim();
     }
     if (name) out.push({ label: 'ご契約名義', value: name.slice(0, 40) });
+    if (kana) out.push({ label: 'ご契約名義(フリガナ)', value: kana.slice(0, 40) });
   }
   add('力率', /力率[^0-9]{0,4}(\d{2,3})\s*%/, (m) => `${m[1]}%`);
-  add('明細月', /((?:\d{4}年)?\d{1,2}月)分/);
+  // 明細月: 「10月分」「令和8年10月分」「2026年8月ご利用金額」「2026年8月のご請求分」。年が無ければ使用期間の終わり、無ければ直近の過去月から補う
+  {
+    let year: number | null = null;
+    let month: number | null = null;
+    const reiwa = flat.match(/令和\s*(\d{1,2})\s*年\s*(\d{1,2})\s*月/);
+    const full = flat.match(/(20\d{2})年\s*(\d{1,2})月(?:\s*の?\s*(?:ご?請求分|ご?利用金額|分))/) ?? flat.match(/(20\d{2})年\s*(\d{1,2})月分/);
+    const short = flat.match(/(?<!\d)(\d{1,2})月分/);
+    if (reiwa) [year, month] = [2018 + Number(reiwa[1]), Number(reiwa[2])];
+    else if (full) [year, month] = [Number(full[1]), Number(full[2])];
+    else if (short) {
+      month = Number(short[1]);
+      const endYear = flat.match(/\d{4}年\s*\d{1,2}月\s*\d{1,2}日\s*[~〜～ー一-]+\s*(\d{4})年\s*(\d{1,2})月/);
+      if (endYear) year = Number(endYear[1]) - (month > Number(endYear[2]) ? 1 : 0);
+      else {
+        const now = new Date();
+        year = now.getFullYear() - (month > now.getMonth() + 1 ? 1 : 0);
+      }
+    }
+    if (year && month && month >= 1 && month <= 12) out.push({ label: '明細月', value: `${year}年${month}月` });
+  }
   {
     const addr = extractAddress(text);
     if (addr) out.push({ label: '住所', value: addr });
@@ -212,12 +428,30 @@ export function extractAddress(text: string): string | null {
     return (m ? s.slice(0, m.index) : s).replace(/^〒?\s*\d{3}-?\d{4}\s*/, '').trim();
   };
   const withContinuation = (i: number, first: string) => {
-    let addr = first;
+    // 同じ行に続く別の文字(使用量の数字など)は切り、「2 2」のように割れた数字はつなぐ
+    let addr = first.split(/\s{3,}/)[0].replace(/(\d)\s(?=\d)/g, '$1').replace(/(\d)\s*[-ー−－‐]\s*(?=\d)/g, '$1-');
     const next = lines[i + 1];
     if (next && isAddressContinuation(next)) addr += ` ${next}`;
     return addr.trim();
   };
 
+  // 0) 項目ごとに分かれた形(都道府県・市区町村 / 町名・丁目・番地・号 / 建物名・部屋番号)。最初に出る組を使う
+  {
+    const idx = lines.findIndex((l) => /都道府県.?市区町村/.test(l));
+    if (idx >= 0) {
+      const after = (pat: RegExp, from: number) => {
+        const j = lines.findIndex((l, k) => k >= from && pat.test(l));
+        if (j < 0) return '';
+        const inline = lines[j].replace(pat, '').trim();
+        return inline || (lines[j + 1] && !/[:：]|番号|名義/.test(lines[j + 1]) && !/都道府県|町名|建物名|郵便/.test(lines[j + 1]) ? lines[j + 1].trim() : '');
+      };
+      const city = after(/都道府県.?市区町村/, idx);
+      const town = after(/町名.?丁目.?番地.?号/, idx);
+      const bldg = after(/建物名.?部屋番号/, idx);
+      const joined = `${city}${town}`.replace(/\s+/g, '');
+      if (joined && new RegExp(PREF).test(joined)) return `${joined}${bldg ? ` ${bldg}` : ''}`.replace(/(\d)[ーｰ−－‐一](?=\d)/g, '$1-');
+    }
+  }
   // 1) 見出しつき
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(ADDRESS_LABEL);

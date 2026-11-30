@@ -651,6 +651,7 @@ function billPatch(text: string, doryoku: boolean): Section {
   };
   put('company', fields['契約電力会社']);
   put('holder', fields['ご契約名義']);
+  put('holderKana', fields['ご契約名義(フリガナ)']);
   put('spid', fields['供給地点特定番号']);
   put('customerNo', fields['お客さま番号']);
   put('capacity', fields['契約容量・電力']);
