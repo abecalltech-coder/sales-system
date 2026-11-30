@@ -178,7 +178,84 @@ export function normalizeOcrText(raw: string): string {
     .trim();
 }
 
-/** 2回に分けて読む(要望: 精度向上)。結果は改ページ文字(\f)でつなぎ、項目の拾い出しで1回ごとに見て合わせる */
+type OcrLine = { text: string; bbox: { x0: number; y0: number; x1: number; y1: number }; words?: { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }[] };
+
+/** 名前の行の候補か(ご使用者・ご契約者などの見出しの行、または「○○ 様」の行) */
+function isNameRow(text: string): boolean {
+  if (/担当|送付先|番号|住所|電話/.test(text)) return false;
+  if (/ご?使用者|契約者|契約名義|名義人|お客(?:さま|様)名|[用者]員/.test(text)) return true;
+  // 文字の間に空白が入って読まれることがあるので、空白を除いて見る
+  return /[一-龥ぁ-んァ-ヶ]{3,}[様殿]$/.test(text.replace(/\s+/g, ''));
+}
+
+/**
+ * 名前の読み直し(要望: 斜めに撮った写真でも名前を読めるように)。
+ * 名前の行を見つけて、見出しの右の名前の部分だけを切り出し、文字の高さをそろえて1行として読み直す。
+ * 画面全体を読むより、1行だけのほうが崩れにくい。結果は「@@名義:」で始まる行として返す。
+ */
+async function rereadName(worker: Worker, sources: { canvas: HTMLCanvasElement; lines: OcrLine[] }[], psm: unknown, plain: HTMLCanvasElement): Promise<string | null> {
+  const NAME = /^[一-龥々ぁ-んァ-ヶー]{1,6}[\s\u3000]?[一-龥々ぁ-んァ-ヶー]{1,6}$/;
+  // 行の位置はどの読み方でも同じ座標。切り出しは加工していない白黒から行う(2値化したものからだと字が崩れる)
+  for (const { lines } of sources) {
+    const canvas = plain;
+    for (const line of lines.filter((l) => isNameRow(l.text)).slice(0, 3)) {
+      const { x0, y0, x1, y1 } = line.bbox;
+      const height = y1 - y0;
+      const words = (line.words ?? []).filter((w) => w.text.trim() && !/^[|｜]$/.test(w.text.trim())).sort((p, q) => p.bbox.x0 - q.bbox.x0);
+      // 名前の始まり: 見出しとの間でいちばん広い隙間のあと。隙間が見つからなければ、見出しらしい単語の右
+      let left = x0;
+      let gapAt = -1;
+      let widest = height * 0.8;
+      for (let i = 0; i < Math.min(words.length - 1, 4); i++) {
+        const gap = words[i + 1].bbox.x0 - words[i].bbox.x1;
+        if (gap > widest) {
+          widest = gap;
+          gapAt = i;
+        }
+      }
+      if (gapAt >= 0) left = words[gapAt + 1].bbox.x0;
+      else for (const w of words.slice(0, 3)) if (/[使用者員契約名義]/.test(w.text)) left = Math.max(left, w.bbox.x1);
+      const pad = Math.round(height * 0.25);
+      const cx = Math.max(0, left - pad);
+      const cy = Math.max(0, y0 - pad);
+      const cw = Math.min(canvas.width, x1 + pad) - cx;
+      const ch = Math.min(canvas.height, y1 + pad) - cy;
+      if (cw < 20 || ch < 10) continue;
+      // 大きさ・白黒を変えて何回か読み、いちばん多くの読みと一致するものを使う(1回では崩れる字があるため)
+      const base = Math.max(1, Math.min(3, 85 / ch));
+      const reads: string[] = [];
+      for (const [mul, bw] of [[0.55, false], [0.7, false], [0.85, false], [1, false], [0.7, true]] as const) {
+        const sc = Math.max(0.4, base * mul);
+        const crop = document.createElement('canvas');
+        crop.width = Math.round(cw * sc);
+        crop.height = Math.round(ch * sc);
+        const ctx = crop.getContext('2d', { willReadFrequently: true });
+        if (!ctx) continue;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(canvas, cx, cy, cw, ch, 0, 0, crop.width, crop.height);
+        if (bw) {
+          const img = ctx.getImageData(0, 0, crop.width, crop.height);
+          let mean = 0;
+          for (let i = 0; i < img.data.length; i += 4) mean += img.data[i];
+          mean /= img.data.length / 4;
+          for (let i = 0; i < img.data.length; i += 4) img.data[i] = img.data[i + 1] = img.data[i + 2] = img.data[i] < mean * 0.8 ? 0 : 255;
+          ctx.putImageData(img, 0, 0);
+        }
+        await worker.setParameters({ tessedit_pageseg_mode: psm as never });
+        const t = (await worker.recognize(crop)).data.text.replace(/[|｜]/g, ' ').replace(/\s*[様殿]\s*$/, '').replace(/^[^一-龥ぁ-んァ-ヶ]+/, '').trim().replace(/\s+/g, ' ');
+        if (NAME.test(t)) reads.push(t);
+      }
+      if (!reads.length) continue;
+      // 同じ読みが多いものを優先し、同数なら他の読みと共通の字が多く、長すぎないものを使う
+      const same = (a: string) => reads.filter((b) => b === a).length;
+      const overlap = (a: string) => reads.reduce((sum, b) => sum + [...a].filter((ch2) => b.includes(ch2)).length, 0) - a.length;
+      return reads.slice().sort((a, b) => same(b) - same(a) || overlap(b) - overlap(a))[0];
+    }
+  }
+  return null;
+}
+
+/** 2〜3回に分けて読む(要望: 精度向上)。結果は改ページ文字(\f)でつなぎ、項目の拾い出しで1回ごとに見て合わせる */
 export async function recognizeBill(file: File, onProgress: (p: number, status: string) => void): Promise<string> {
   progressHandler = onProgress;
   try {
@@ -187,16 +264,25 @@ export async function recognizeBill(file: File, onProgress: (p: number, status: 
     const worker = await getWorker();
     const { PSM } = await import('tesseract.js');
     const texts: string[] = [];
+    const sources: { canvas: HTMLCanvasElement; lines: OcrLine[] }[] = [];
+    const read = async (canvas: HTMLCanvasElement, psm: (typeof PSM)[keyof typeof PSM]) => {
+      await worker.setParameters({ tessedit_pageseg_mode: psm });
+      const { data } = await worker.recognize(canvas);
+      texts.push(normalizeOcrText(data.text));
+      sources.push({ canvas, lines: ((data as unknown as { lines?: OcrLine[] }).lines ?? []) as OcrLine[] });
+    };
     // 1回目: 影を均した写真。段落ごとに自動判定(写真・文章向け)
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
-    texts.push(normalizeOcrText((await worker.recognize(norm)).data.text));
+    await read(norm, PSM.AUTO);
     // 2回目: 罫線を消した白黒。1つのまとまりとして行ごとに読む(表・画面の写真向け)
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
-    texts.push(normalizeOcrText((await worker.recognize(clean)).data.text));
+    await read(clean, PSM.SINGLE_BLOCK);
     // 拾えた項目が少ないときは、加工しない白黒でも読む(大きな太字の金額などは加工しないほうが読める)
-    if (extractBillFields(texts.join('\n\f\n')).length < 7) {
-      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
-      texts.push(normalizeOcrText((await worker.recognize(plain)).data.text));
+    if (extractBillFields(texts.join('\n\f\n')).length < 7) await read(plain, PSM.SINGLE_BLOCK);
+    // 名前は行だけ切り出して読み直す(斜めの写真・小さい字で崩れやすいため)
+    const fields = extractBillFields(texts.join('\n\f\n'));
+    const name = fields.find((f) => f.label === 'ご契約名義')?.value;
+    if (!name || !/^[一-龥々ぁ-んァ-ヶー]{1,6}[\s\u3000]?[一-龥々ぁ-んァ-ヶー]{1,6}$/.test(name)) {
+      const v = await rereadName(worker, sources, PSM.SINGLE_LINE, plain);
+      if (v) texts.push(`@@名義:${v}`);
     }
     return texts.join('\n\f\n');
   } finally {
@@ -214,8 +300,12 @@ export interface BillField {
  * 明細の書式は電力会社ごとに違うため、あくまで候補。必ず元のテキストと見比べて使う。
  */
 export function extractBillFields(text: string): BillField[] {
-  const parts = text.split('\f').map((p) => p.trim()).filter(Boolean);
-  if (parts.length <= 1) return extractFromOne(text);
+  const all = text.split('\f').map((p) => p.trim()).filter(Boolean);
+  // 名前の読み直しの結果(@@名義:)は他の読み取りより優先する
+  const override = all.find((p) => p.startsWith('@@名義:'))?.slice(5).trim();
+  const parts = all.filter((p) => !p.startsWith('@@名義:'));
+  const withName = (fields: BillField[]) => (override ? [...fields.filter((f) => f.label !== 'ご契約名義'), { label: 'ご契約名義', value: override }] : fields);
+  if (parts.length <= 1) return withName(extractFromOne(parts[0] ?? ''));
   // 読み方の違う結果ごとに拾い、多く拾えたものを優先して、足りない項目を他から補う。番号は桁数が合うものを優先
   const results = parts.map((p) => extractFromOne(p)).sort((a, b) => b.length - a.length);
   // 項目ごとに「もっともらしさ」の点が高いほうを使う(番号は桁数、住所は番地の形、名前は変な記号が無いこと)
@@ -232,7 +322,7 @@ export function extractBillFields(text: string): BillField[] {
       if (cur === undefined || score(f.label, f.value) > score(f.label, cur)) merged.set(f.label, f.value);
     }
   }
-  return [...merged].map(([label, value]) => ({ label, value }));
+  return withName([...merged].map(([label, value]) => ({ label, value })));
 }
 
 function extractFromOne(text: string): BillField[] {
