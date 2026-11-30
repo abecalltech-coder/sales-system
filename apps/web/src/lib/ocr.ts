@@ -493,6 +493,31 @@ function extractFromOne(text: string): BillField[] {
     const addr = extractAddress(text);
     if (addr) out.push({ label: '住所', value: addr });
   }
+  // 東電の払込票(項目名が値の上にある書式)。表として読めないので、数字の並びの特徴で拾う
+  {
+    const has = (l: string) => out.some((f) => f.label === l);
+    const tepco = /東京電力|54208\s*-?\s*11356/.test(flat);
+    if (tepco) {
+      if (!has('お客さま番号')) {
+        const m = flat.match(/(5\d{4})\s*-?\s*(\d{5})\s*-\s*(\d)\s*-\s*(\d{2})/);
+        if (m) out.push({ label: 'お客さま番号', value: `${m[1]}-${m[2]}-${m[3]}-${m[4]}` });
+      }
+      // 年月分「8-7」(令和8年7月)と金額「¥12525」は並んで印字される
+      const ym = flat.match(/(?<![\d])([5-9])\s*[ー\-―]\s*(1[0-2]|[1-9])\s*[\\¥￥]\s*(\d{3,6})/);
+      if (ym) {
+        if (!has('明細月')) out.push({ label: '明細月', value: `${2018 + Number(ym[1])}年${Number(ym[2])}月` });
+        if (!has('請求金額')) out.push({ label: '請求金額', value: ym[3] });
+      }
+      if (!has('契約容量・電力')) {
+        const m = flat.match(/(?<![\d.])(\d{1,3})\s*(kW|kVA)(?![A-Za-z])/i) ?? flat.match(/(?<![\d.])(\d{2,3})\s?A(?![A-Za-z])/);
+        if (m) out.push({ label: '契約容量・電力', value: `${m[1]}${m[2] ? m[2].replace(/^kw$/i, 'kW') : 'A'}` });
+      }
+      if (!has('契約種別')) {
+        const m = flat.match(/従量電灯\s*[A-C]|低圧電力/);
+        if (m) out.push({ label: '契約種別', value: m[0].replace(/\s/g, '') });
+      }
+    }
+  }
   add('電話番号', /(0\d{1,4}-\d{1,4}-\d{3,4})/);
   // 前後に数字・ハイフンが続くもの(お客さま番号の一部など)は郵便番号とみなさない
   add('郵便番号', /(?:〒\s*|(?<![\d-]))(\d{3}-\d{4})(?![\d-])/);

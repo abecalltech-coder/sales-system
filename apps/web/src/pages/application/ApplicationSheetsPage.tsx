@@ -714,9 +714,11 @@ function SheetPhotos({
   const mine = (photos ?? []).filter((p) => p.section === section);
 
   // 読み取った値は空欄の項目にだけ入れる(手で直した値を消さない)
-  const applyText = (text: string) => {
+  const applyText = (text: string, taken?: Set<string>) => {
     const patch = billPatch(text, kind === 'doryoku');
-    const onlyEmpty = Object.fromEntries(Object.entries(patch).filter(([k]) => !(valuesRef.current[k] ?? '').trim()));
+    // 複数枚を続けて読むときは、先の写真で入れた項目を後の写真で上書きしない
+    const onlyEmpty = Object.fromEntries(Object.entries(patch).filter(([k]) => !(valuesRef.current[k] ?? '').trim() && !taken?.has(k)));
+    Object.keys(onlyEmpty).forEach((k) => taken?.add(k));
     onResult(onlyEmpty);
     const n = Object.keys(onlyEmpty).length;
     const skipped = Object.keys(patch).length - n;
@@ -727,13 +729,29 @@ function SheetPhotos({
         : '項目を読み取れませんでした。明るく正面から撮り直してください';
   };
 
-  const progress = (p: number, status: string) =>
-    setState(status === 'recognizing text' ? `読み取り中 ${Math.round(p * 100)}%` : status.includes('traineddata') ? '日本語データ読込中(初回のみ)' : '読み取り準備中...');
+  const progress = (p: number, status: string, prefix = '') =>
+    setState(prefix + (status === 'recognizing text' ? `読み取り中 ${Math.round(p * 100)}%` : status.includes('traineddata') ? '日本語データ読込中(初回のみ)' : '読み取り準備中...'));
 
   // 写真を撮る/選ぶとすぐに読み取りを始める(要望)。案件への写真の保存は並行して行い、保存に失敗しても読み取りは続ける
-  const add = async (file: File | undefined) => {
-    if (!file) return;
-    setState('読み取り準備中...');
+  const addMany = async (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    const taken = new Set<string>();
+    const msgs: string[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const m = await add(files[i], taken, files.length > 1 ? `${i + 1}/${files.length}枚目 ` : '');
+      if (m) msgs.push(files.length > 1 ? `${i + 1}枚目: ${m}` : m);
+    }
+    if (files.length > 1) {
+      setState(msgs.join(' / '));
+      window.setTimeout(() => setState(null), 12000);
+    }
+    if (fileRef.current) fileRef.current.value = '';
+    if (cameraRef.current) cameraRef.current.value = '';
+  };
+
+  const add = async (file: File | undefined, taken?: Set<string>, prefix = ''): Promise<string | null> => {
+    if (!file) return null;
+    setState(`${prefix}読み取り準備中...`);
     const saving = (async () => {
       const id = await ensureSaved();
       const [image, thumb] = await Promise.all([resizeImage(file, 1800, { quality: 0.82 }), resizeImage(file, 240, { quality: 0.7 })]);
@@ -743,20 +761,22 @@ function SheetPhotos({
     })();
     try {
       const [text, saved] = await Promise.all([
-        recognizeBill(file, progress),
+        recognizeBill(file, (p, st) => progress(p, st, prefix)),
         saving.then(
           () => null,
           (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : '写真を保存できませんでした'),
         ),
       ]);
-      const msg = applyText(text);
-      setState(saved ? `${msg}(写真の保存に失敗: ${saved})` : msg);
+      const msg = applyText(text, taken);
+      const full = saved ? `${msg}(写真の保存に失敗: ${saved})` : msg;
+      setState(full);
+      return full;
     } catch (e) {
-      setState(e instanceof Error ? e.message : '読み取りに失敗しました');
+      const m = e instanceof Error ? e.message : '読み取りに失敗しました';
+      setState(m);
+      return m;
     } finally {
-      if (fileRef.current) fileRef.current.value = '';
-      if (cameraRef.current) cameraRef.current.value = '';
-      window.setTimeout(() => setState(null), 8000);
+      if (!prefix) window.setTimeout(() => setState(null), 8000);
     }
   };
 
@@ -781,8 +801,8 @@ function SheetPhotos({
         <button type="button" onClick={() => fileRef.current?.click()} style={{ fontSize: 11, padding: '2px 8px' }}>
           写真フォルダから選ぶ
         </button>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e.target.files?.[0])} />
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void add(e.target.files?.[0])} />
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void addMany(e.target.files)} />
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => void addMany(e.target.files)} />
         {state && <span style={{ fontSize: 10.5, color: 'var(--color-text-muted)' }}>{state}</span>}
       </div>
       {mine.length > 0 && (
@@ -815,14 +835,14 @@ function SheetPhotos({
 
 function PhotoViewer({ photo, onClose, onReread, onDeleted }: { photo: PhotoItem; onClose: () => void; onReread: (image: string) => void; onDeleted: () => void }) {
   const { data } = useQuery({ queryKey: ['application-sheet-photo', photo.id], queryFn: () => api.get<{ image: string }>(`/application-sheets/photos/${photo.id}`) });
-  const [zoom, setZoom] = useState(false);
+  const g = usePinchZoom();
   const del = useMutation({ mutationFn: () => api.delete(`/application-sheets/photos/${photo.id}`), onSuccess: onDeleted });
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(0,0,0,0.85)', display: 'flex', flexDirection: 'column' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 8, flexWrap: 'wrap' }}>
         <span style={{ color: '#fff', fontSize: 12, flex: 1 }}>{new Date(photo.createdAt).toLocaleString('ja-JP')}</span>
-        <button type="button" onClick={() => setZoom((z) => !z)} style={{ fontSize: 12 }}>
-          {zoom ? '全体表示' : '拡大'}
+        <button type="button" onClick={g.reset} style={{ fontSize: 12 }}>
+          全体表示
         </button>
         <button type="button" disabled={!data} onClick={() => data && onReread(data.image)} style={{ fontSize: 12 }}>
           この写真から読み取る(空欄に反映)
@@ -834,13 +854,74 @@ function PhotoViewer({ photo, onClose, onReread, onDeleted }: { photo: PhotoItem
           閉じる
         </button>
       </div>
-      <div onClick={(e) => e.stopPropagation()} style={{ flex: 1, overflow: 'auto', display: 'flex', alignItems: zoom ? 'flex-start' : 'center', justifyContent: zoom ? 'flex-start' : 'center' }}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        {...g.handlers}
+        style={{ flex: 1, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none' }}
+      >
         {data ? (
-          <img src={data.image} alt="明細写真" style={zoom ? { display: 'block' } : { maxWidth: '96vw', maxHeight: '82vh', objectFit: 'contain' }} />
+          <img
+            src={data.image}
+            alt="明細写真"
+            draggable={false}
+            style={{ maxWidth: '96vw', maxHeight: '82vh', objectFit: 'contain', transform: g.transform, transformOrigin: 'center', userSelect: 'none' }}
+          />
         ) : (
           <span style={{ color: '#fff', fontSize: 12 }}>読み込み中...</span>
         )}
       </div>
     </div>
   );
+}
+
+/** 二本指で拡大縮小・一本指で移動(要望)。ダブルタップ/ホイールでも拡大でき、リセットで全体表示に戻る */
+function usePinchZoom() {
+  const [t, setT] = useState({ s: 1, x: 0, y: 0 });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const last = useRef<{ d: number; cx: number; cy: number } | null>(null);
+  const tap = useRef(0);
+  const clamp = (s: number) => Math.min(8, Math.max(1, s));
+  const metrics = () => {
+    const a = Array.from(pts.current.values());
+    if (a.length >= 2) return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), cx: (a[0].x + a[1].x) / 2, cy: (a[0].y + a[1].y) / 2 };
+    if (a.length === 1) return { d: 0, cx: a[0].x, cy: a[0].y };
+    return null;
+  };
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      last.current = metrics();
+      if (pts.current.size === 1) {
+        const now = Date.now();
+        if (now - tap.current < 300) setT((v) => (v.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }));
+        tap.current = now;
+      }
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!pts.current.has(e.pointerId)) return;
+      pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const m = metrics();
+      const l = last.current;
+      last.current = m;
+      if (!m || !l) return;
+      setT((v) => {
+        const s = m.d && l.d ? clamp(v.s * (m.d / l.d)) : v.s;
+        return s === 1 ? { s: 1, x: 0, y: 0 } : { s, x: v.x + (m.cx - l.cx), y: v.y + (m.cy - l.cy) };
+      });
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      pts.current.delete(e.pointerId);
+      last.current = metrics();
+    },
+    onPointerCancel: (e: React.PointerEvent) => {
+      pts.current.delete(e.pointerId);
+      last.current = metrics();
+    },
+    onWheel: (e: React.WheelEvent) => setT((v) => {
+      const s = clamp(v.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+      return s === 1 ? { s: 1, x: 0, y: 0 } : { ...v, s };
+    }),
+  };
+  return { handlers, transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})`, reset: () => setT({ s: 1, x: 0, y: 0 }) };
 }
