@@ -107,12 +107,15 @@ export function BulkImportAppointmentsModal({
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 確認画面(要望: トス実績と同じく、取り込む前に何件あるか・案件の一覧を見られる)
+  const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number } | null>(null);
   const [summary, setSummary] = useState<{ created: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
 
   // 店舗名が一致する行は(日付が違っても)重複として取り込まない(要望)
   const dedupKey = (store: string) => store.trim().toLowerCase();
 
-  const submit = async () => {
+  /** dry=true は確認画面用(マスタへの選択肢追加・登録はしない)、false は実際に取り込む */
+  const run = async (dry: boolean) => {
     setError(null);
     setSummary(null);
     const table = parseTsv(text);
@@ -137,6 +140,7 @@ export function BulkImportAppointmentsModal({
     let duplicates = 0;
     let addedOptions = 0;
     const rows: Record<string, unknown>[] = [];
+    const shown: Record<string, string>[] = [];
     try {
       // 重複判定のため既存のアポ詳細を全件取得しておく(アポ日+店舗名が一致するものは取り込まない)
       const existing = await fetchAllAppointments();
@@ -167,7 +171,8 @@ export function BulkImportAppointmentsModal({
         ['APPOINTMENT_DELIVERY_STATUS', [...deliveryStatusOptions]],
       ]);
       const resolveStatusId = async (category: string, rawLabel: string): Promise<string | undefined> => {
-        const label = rawLabel.trim();
+        // 進捗の「新規」は「新規訪問」に統一(要望)
+        const label = category === 'APPOINTMENT_PROGRESS' && rawLabel.trim() === '新規' ? '新規訪問' : rawLabel.trim();
         if (!label) return undefined;
         const opts = optionsCache.get(category) ?? [];
         const exact = opts.find((o) => o.displayName === label);
@@ -177,6 +182,8 @@ export function BulkImportAppointmentsModal({
           const norm = (v: string) => v.normalize('NFKC').replace(/\s/g, '');
           return opts.find((o) => norm(o.displayName) === norm(label))?.id;
         }
+        // 確認画面では選択肢を作らない(取り込むときに作る)
+        if (dry) return `dry:${label}`;
         const created = await api.post<StatusMasterItem>('/status-master', {
           category,
           internalCode: `${category}_IMPORT_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -358,6 +365,7 @@ export function BulkImportAppointmentsModal({
           batchKeys.add(key);
         }
         rows.push(values);
+        shown.push({ apo: apoDate, store: corporateName, ap, closer, hook, progress, phone });
       }
       if (rows.length === 0) {
         setError(
@@ -368,8 +376,14 @@ export function BulkImportAppointmentsModal({
         setSubmitting(false);
         return;
       }
+      if (dry) {
+        setCheck({ rows, shown, skipped, duplicates });
+        return;
+      }
       const res = await api.post<{ count: number }>('/appointments/bulk-create', { rows });
       setSummary({ created: res.count, skipped, duplicates, addedOptions });
+      setCheck(null);
+      setText('');
       onImported();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '取り込みに失敗しました');
@@ -380,15 +394,59 @@ export function BulkImportAppointmentsModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()} style={{ width: 640, maxWidth: '95vw' }}>
+      <div className="modal" onMouseDown={(e) => e.stopPropagation()} style={{ width: check ? 1000 : 640, maxWidth: '95vw' }}>
         <div className="modal-head">
-          <div className="modal-title">アポ詳細を一括投入</div>
+          <div className="modal-title">アポ詳細を一括投入{check ? '(内容の確認)' : ''}</div>
         </div>
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
-            見出し行を含む表をそのまま貼り付けてください。以下の列だけを取り込みます(他の列は無視されます)。
-          </p>
-          <div style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>{Object.values(HEADER_LABELS).join(' / ')}</div>
+          {!check && (
+            <>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                見出し行を含む表をそのまま貼り付けてください。以下の列だけを取り込みます(他の列は無視されます)。
+              </p>
+              <div style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>{Object.values(HEADER_LABELS).join(' / ')}</div>
+            </>
+          )}
+          {check && (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {[
+                  ['取り込む', check.rows.length, 'var(--color-primary)'],
+                  ['重複(店舗名一致)', check.duplicates, 'var(--color-warning, #b45309)'],
+                  ['空行・店舗名なし', check.skipped, 'var(--color-text-faint)'],
+                ].map(([label, n, color]) => (
+                  <div key={String(label)} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: '4px 10px', minWidth: 90 }}>
+                    <b style={{ display: 'block', fontSize: 16, color: String(color) }}>{n}</b>
+                    <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{label}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ maxHeight: '50vh', overflow: 'auto', border: '1px solid var(--color-border)', borderRadius: 8 }}>
+                <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
+                  <thead>
+                    <tr>
+                      {['#', 'アポ日', '店舗名', 'AP', 'CL', 'フック', '進捗', '店舗連絡先'].map((h) => (
+                        <th key={h} style={{ position: 'sticky', top: 0, background: 'var(--color-subtle)', color: 'var(--color-text-muted)', fontSize: 11, textAlign: 'left', padding: '3px 6px', whiteSpace: 'nowrap' }}>
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {check.shown.map((d, i) => (
+                      <tr key={i}>
+                        {[String(i + 1), d.apo, d.store, d.ap, d.closer, d.hook, d.progress === '新規' ? '新規訪問' : d.progress, d.phone].map((v, j) => (
+                          <td key={j} style={{ padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {v}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {summary && (
             <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
@@ -413,21 +471,32 @@ export function BulkImportAppointmentsModal({
               )}
             </p>
           )}
-          <textarea
+          {!check && <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="見出し行を含む表をここに貼り付け"
             rows={12}
             style={{ padding: 8, fontSize: 12, fontFamily: 'monospace', resize: 'vertical' }}
-          />
+          />}
         </div>
         <div className="modal-foot">
           <button onClick={onClose} disabled={submitting}>
             閉じる
           </button>
-          <button className="btn-primary" onClick={submit} disabled={submitting || !text.trim()}>
-            {submitting ? '取り込み中...' : '取り込む'}
-          </button>
+          {check && (
+            <button onClick={() => setCheck(null)} disabled={submitting}>
+              貼り直す
+            </button>
+          )}
+          {check ? (
+            <button className="btn-primary" onClick={() => void run(false)} disabled={submitting || check.rows.length === 0}>
+              {submitting ? '取り込み中...' : `${check.rows.length}件を取り込む`}
+            </button>
+          ) : (
+            <button className="btn-primary" onClick={() => void run(true)} disabled={submitting || !text.trim()}>
+              {submitting ? '読み込み中...' : '内容を確認'}
+            </button>
+          )}
         </div>
       </div>
     </div>

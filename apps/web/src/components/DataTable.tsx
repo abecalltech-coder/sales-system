@@ -1829,6 +1829,36 @@ function DataTableGrid<T>({
         <span style={{ color: 'var(--color-text-muted)' }}>
           全{total.toLocaleString()}件中 {total === 0 ? 0 : (page - 1) * pageSize + 1}〜{Math.min(page * pageSize, total)}件
         </span>
+        {/* 複数セルを選ぶと数値の合計・平均・個数を右下に出す(スプレッドシートと同じ。要望) */}
+        {(() => {
+          if (!sel) return null;
+          const bd = bounds(sel);
+          if (bd.r0 === bd.r1 && bd.c0 === bd.c1) return null;
+          let count = 0;
+          let sum = 0;
+          let cells = 0;
+          for (let r = bd.r0; r <= bd.r1 && r < rowsRef.current.length; r++) {
+            for (let c = bd.c0; c <= bd.c1 && c < columnsRef.current.length; c++) {
+              const t = (columnsRef.current[c].copyValue?.(rowsRef.current[r]) ?? '').trim();
+              if (t === '') continue;
+              cells += 1;
+              const n = Number(t.replace(/[,，¥￥円%％\s]/g, ''));
+              if (/^-?[\d.,，]+[%％円]?$/.test(t.replace(/[¥￥\s]/g, '')) && Number.isFinite(n)) {
+                count += 1;
+                sum += n;
+              }
+            }
+          }
+          if (count === 0) return null;
+          const f = (v: number) => (Math.round(v * 100) / 100).toLocaleString();
+          return (
+            <span style={{ marginLeft: 'auto', marginRight: 12, display: 'inline-flex', gap: 12, fontWeight: 600, color: 'var(--color-text)' }}>
+              <span>合計: {f(sum)}</span>
+              <span>平均: {f(sum / count)}</span>
+              <span>個数: {cells}</span>
+            </span>
+          );
+        })()}
         {/* 全件を1画面で表示している画面ではページ送りを出さない */}
         {totalPages > 1 && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
