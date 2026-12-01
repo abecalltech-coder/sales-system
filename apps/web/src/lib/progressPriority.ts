@@ -29,14 +29,15 @@ const TOSS_GROUPS: PriorityGroup[] = [
   { codes: ['PROGRESS_NG'], names: ['NG'] },
 ];
 
-// ET → 成約 → 保留A → 保留B → 新規 → (その他) → NG(失注系。種類ごとにまとめる)
+// ET → 成約 → 保留A → 保留B → 失注系(NG。種類ごとにまとめる) → リスケ → 新規 → (その他) (要望: 元シートと同じ並び)
 const APPOINTMENT_GROUPS: PriorityGroup[] = [
   { codes: ['PROG_ET'], names: ['ET'] },
   { codes: ['PROG_CONTRACTED'], names: ['成約'] },
   { codes: ['PROG_HOLD_A'], names: ['保留A'] },
   { codes: ['PROG_HOLD_B'], names: ['保留B'] },
-  { codes: ['PROG_NEW_VISIT'], names: ['新規', '新規訪問'], includesEmpty: true },
   { codes: [], names: ['NG'], includes: ['NG', '失注'], subgroupByStatus: true },
+  { codes: ['PROG_RESCHEDULE'], names: ['リスケ'] },
+  { codes: ['PROG_NEW_VISIT'], names: ['新規', '新規訪問'], includesEmpty: true },
 ];
 
 function matches(g: PriorityGroup, s: StatusMasterItem): boolean {
@@ -46,8 +47,8 @@ function matches(g: PriorityGroup, s: StatusMasterItem): boolean {
   return !!g.includes?.some((w) => name.includes(w));
 }
 
-function makeRank(groups: PriorityGroup[]) {
-  const last = groups.length - 1; // NG は常に最後のグループ
+function makeRank(groups: PriorityGroup[], opts: { otherAfterEmpty?: boolean } = {}) {
+  const last = groups.length - 1; // 既定: NG は最後のグループ
   return (options: StatusMasterItem[] | undefined, id: string | null | undefined): number => {
     const s = id ? options?.find((o) => o.id === id) : undefined;
     if (!s) {
@@ -55,7 +56,11 @@ function makeRank(groups: PriorityGroup[]) {
       return emptyIdx >= 0 ? emptyIdx * 1000 : last * 1000 - 1;
     }
     const idx = groups.findIndex((g) => matches(g, s));
-    // 未分類の進捗は NG の直前。その中ではマスタの order 順
+    // 未分類の進捗は 既定では NG の直前、otherAfterEmpty のときは「新規」グループの直後。その中ではマスタの order 順
+    if (idx < 0 && opts.otherAfterEmpty) {
+      const emptyIdx = groups.findIndex((g) => g.includesEmpty);
+      return emptyIdx * 1000 + 500 + Math.min(Math.max(s.order ?? 0, 0), 499);
+    }
     if (idx < 0) return (last - 1) * 1000 + 500 + Math.min(Math.max(s.order ?? 0, 0), 499);
     // NGは種類ごとにまとめる(マスタの並び順→表示名順)。各種類の中は日時順
     if (groups[idx].subgroupByStatus && options) {
@@ -67,7 +72,7 @@ function makeRank(groups: PriorityGroup[]) {
 }
 
 export const tossProgressRank = makeRank(TOSS_GROUPS);
-export const appointmentProgressRank = makeRank(APPOINTMENT_GROUPS);
+export const appointmentProgressRank = makeRank(APPOINTMENT_GROUPS, { otherAfterEmpty: true });
 
 /** グループ順 → 日時昇順(日時なしはグループ末尾) */
 export function compareByRankThenTime(rankA: number, rankB: number, isoA: string | null | undefined, isoB: string | null | undefined): number {

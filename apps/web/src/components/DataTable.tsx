@@ -39,6 +39,8 @@ export interface Column<T> {
   background?: (row: T) => string | undefined;
   /** 見出しセルの背景色 */
   headerBackground?: string;
+  /** 見出しセルの文字色(濃い見出し背景のとき白にする) */
+  headerColor?: string;
   /** 見出しを2段にするときの上の段(同じ key が続く列はまとめて1マスにする。要望: 個人別数値のトス/アポ) */
   group?: { key: string; label: ReactNode; background?: string };
 }
@@ -491,7 +493,7 @@ function TableHeadInner<T>({
               left: freezeFirstColumn && colIdx === 0 ? GUTTER_WIDTH : undefined,
               zIndex: freezeFirstColumn && colIdx === 0 ? 3 : 2,
               padding: '4px 8px',
-              color: 'var(--color-text-muted)',
+              color: col.headerColor ?? 'var(--color-text-muted)',
               fontWeight: 700,
               letterSpacing: '0.01em',
               fontSize: Math.max(fontSize - 1, 10),

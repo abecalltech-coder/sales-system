@@ -253,7 +253,7 @@ export function AppointmentsListPage() {
     return opts?.find((s) => s.displayName === t || s.displayName.toLowerCase() === t.toLowerCase());
   };
 
-  const columns: Column<AppointmentListItem>[] = [
+  const baseColumns: Column<AppointmentListItem>[] = [
     {
       key: 'apoDate',
       label: 'アポ日',
@@ -376,7 +376,8 @@ export function AppointmentsListPage() {
       ...selectColumn('progressStatusId', '進捗', progressOptions, 110),
       render: (r) => (
         <InlineSelect
-          value={r.progressStatusId}
+          // 選択肢に無い進捗(無効化された値など)はIDをそのまま出さず空欄にする
+          value={progressOptions?.some((s) => s.id === r.progressStatusId) ? r.progressStatusId : null}
           options={progressOptions?.map((s) => ({ id: s.id, label: s.displayName, color: s.color, textColor: s.textColor })) ?? []}
           onSave={(v) => save(r, { progressStatusId: v })}
           colored
@@ -452,6 +453,8 @@ export function AppointmentsListPage() {
     },
     textColumn('specialNotes', 'メモ・特記事項', 150),
   ];
+  // 見出しは元シートと同じ濃い紺に白文字(要望)
+  const columns = baseColumns.map((c) => ({ ...c, headerBackground: '#073763', headerColor: '#ffffff' }));
 
   // 進捗のグループ(ET→成約→保留A→保留B→新規→その他→NG/失注)順に並べ、グループ内は商談日時昇順(要望)。
   // 手動並び替えモード時は manualOrder 昇順にする。

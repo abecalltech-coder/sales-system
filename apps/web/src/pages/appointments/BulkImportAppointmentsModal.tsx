@@ -344,7 +344,8 @@ export function BulkImportAppointmentsModal({
         const specialNotes = get('specialNotes');
         if (specialNotes) values.specialNotes = specialNotes;
 
-        if (Object.keys(values).length === 0) {
+        // 店舗名が無い行(空欄の行・プルダウンの初期値だけの行)は取り込まない(原因不明の空の案件が入るのを防ぐ)
+        if (Object.keys(values).length === 0 || !(typeof values.corporateName === 'string' && values.corporateName.trim())) {
           skipped += 1;
           continue;
         }

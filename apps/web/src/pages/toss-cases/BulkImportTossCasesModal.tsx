@@ -164,6 +164,11 @@ export function BulkImportTossCasesModal({
         const makesAppointment = !!progress && isConversion(progress);
         if (makesAppointment) set('appointmentMemo', get(col.appointmentMemo));
 
+        // 店舗名が無い行は取り込まない(空の案件が入るのを防ぐ)
+        if (!(typeof values.corporateName === 'string' && values.corporateName.trim())) {
+          skipped += 1;
+          continue;
+        }
         if (Object.keys(values).length === 0 && !preConfirm && !progress && !ngReason) {
           skipped += 1;
           continue;
