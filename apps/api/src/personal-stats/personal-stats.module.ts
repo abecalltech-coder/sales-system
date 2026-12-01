@@ -49,8 +49,10 @@ export const FUNNEL_KEYS = ['CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_N
 const ACTUAL_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS];
 const DAILY_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS, ...PLAN_KEYS];
 /** 率の指標(管理者が入力。全員共通): 有効率・オーナー接触率・主旨NG率・クロージングNG率・トスアップ率・アポイント率 */
-export const BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks';
-const BENCHMARK_COUNT = 6;
+// 通過率の指標(11項目の流れ=10個)。以前の6個(personalStatsBenchmarks)は 有効率・接触率 だけ引き継ぐ
+export const BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks2';
+const OLD_BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks';
+const BENCHMARK_COUNT = 10;
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 const todayJst = () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 /** 着地見込みを手入力できる日か(明日以降) */
@@ -149,7 +151,11 @@ export class PersonalStatsService {
   /** 率の指標(全員共通)。未設定は null */
   async benchmarks(): Promise<(number | null)[]> {
     const row = await this.prisma.systemSetting.findUnique({ where: { key: BENCHMARK_SETTING_KEY } });
-    const v = row?.value;
+    if (!row) {
+      const old = (await this.prisma.systemSetting.findUnique({ where: { key: OLD_BENCHMARK_SETTING_KEY } }))?.value;
+      return Array.from({ length: BENCHMARK_COUNT }, (_, i) => (i < 2 && Array.isArray(old) && typeof old[i] === 'number' ? (old[i] as number) : null));
+    }
+    const v = row.value;
     return Array.from({ length: BENCHMARK_COUNT }, (_, i) => (Array.isArray(v) && typeof v[i] === 'number' ? (v[i] as number) : null));
   }
 

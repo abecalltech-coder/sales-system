@@ -6,7 +6,7 @@ import { useIsPhone } from '../../lib/useIsPhone';
 import { SegButtons, benchmarkColors, fmtPct1, fmtRate, rateColor } from './parts';
 import { FunnelTable } from './FunnelTable';
 import { CumulativeChart } from './charts';
-import { ENTRY_ITEMS, FUNNEL, FUNNEL_RATE_LABELS, FUNNEL_RATE_SHORT, LANDING_HELP, PLAN_METRICS, PlanMetric, computeApSummary, landingOf, fmtMinutes, fmtSeats, isCounted, ratioOf, todayKeyJst } from './apStats';
+import { ENTRY_ITEMS, LANDING_HELP, PLAN_METRICS, PlanMetric, computeApSummary, landingOf, fmtMinutes, fmtSeats, isCounted, todayKeyJst } from './apStats';
 
 /**
  * アポインターのシート(要望): 日ごとの行に 稼働時間(1〜8hを15分刻み)・席数(稼働時間/176)と、
@@ -75,8 +75,8 @@ export function AppointerSheet({
 }) {
   const isPhone = useIsPhone();
   const [phoneMetric, setPhoneMetric] = useState<PlanMetric['key']>('TOSS_UP');
-  // 表の切り替え: 実績の入力 / 率の一覧 / 予算の入力(要望: 項目が増えたので画面を分ける)
-  const [tab, setTab] = useState<'entry' | 'rate' | 'budget'>('entry');
+  // 表の切り替え: 実績の入力 / ストーリー(旧: 予算の入力)(要望: 項目が増えたので画面を分ける)
+  const [tab, setTab] = useState<'entry' | 'budget'>('entry');
   const { data: me } = useMe();
   const { data: benchmarks = [] } = usePersonalBenchmarks();
   const canEditBenchmarks = !!me?.roles.some((r) => r === 'SUPER_ADMIN' || r === 'ADMIN');
@@ -320,49 +320,21 @@ export function AppointerSheet({
       ? { ...col, width: 42, group: undefined, renderHeader: () => <span style={{ fontWeight: 700, color: toss ? 'var(--color-primary)' : 'var(--color-appo)' }}>{toss ? 'トス' : 'アポ'}</span> }
       : col;
   };
-  /** 率の列(自動): 一つ前の項目に対する割合。指標以上は緑、未満は赤 */
-  const rateOfRow = (r: SheetRow, i: number) =>
-    ratioOf(sum(r.days, (d) => valueOf(d, FUNNEL[i + 1].key)), sum(r.days, (d) => valueOf(d, FUNNEL[i].key)));
-  const rateCol = (i: number): Column<SheetRow> => ({
-    key: `rate-${i}`,
-    label: FUNNEL_RATE_SHORT[i],
-    width: isPhone ? 48 : 96,
-    locked: true,
-    renderHeader: () => <span style={{ fontWeight: 700 }}>{isPhone ? FUNNEL_RATE_SHORT[i] : FUNNEL_RATE_LABELS[i]}</span>,
-    render: (r) => {
-      const rate = rateOfRow(r, i);
-      const c = benchmarkColors(rate, benchmarks[i]);
-      return (
-        <div data-cell-readonly style={{ margin: '-3px -8px', padding: '3px 8px', background: c.bg, textAlign: 'center', fontWeight: 700, color: c.color }}>
-          {rate == null ? ' ' : fmtPct1(rate)}
-        </div>
-      );
-    },
-    copyValue: (r) => {
-      const rate = rateOfRow(r, i);
-      return rate == null ? '' : fmtPct1(rate);
-    },
-  });
-
   const entryCols = [...ENTRY_ITEMS.map(funnelCol), ...PLAN_METRICS.map(resultCol)];
-  const rateCols = FUNNEL_RATE_LABELS.map((_, i) => rateCol(i));
   const columns: Column<SheetRow>[] =
     tab === 'entry'
       ? isPhone
         ? [dateCol, ...entryCols]
         : [dateCol, dowCol, workCol, seatCol, ...entryCols]
-      : tab === 'rate'
-        ? isPhone
-          ? [dateCol, ...rateCols]
-          : [dateCol, dowCol, ...rateCols]
-        : isPhone
+      : isPhone
           ? [dateCol, workCol, ...metricCols(PLAN_METRICS.find((m) => m.key === phoneMetric)!)]
           : [dateCol, dowCol, workCol, seatCol, ...PLAN_METRICS.flatMap(metricCols)];
 
   // 縞模様(1行おきの色)も消すため、色を付けない行も透明を明示する
   const rowStyle = (r: SheetRow): React.CSSProperties => {
     if (r.kind !== 'day') return { background: 'var(--color-highlight-faint)' };
-    if (isOffDay(r)) return { background: 'var(--color-sunken)' };
+    // 休みの日のグレーは少し薄く(要望)
+    if (isOffDay(r)) return { background: 'color-mix(in srgb, var(--color-sunken) 55%, transparent)' };
     return { background: 'transparent' };
   };
 
@@ -391,8 +363,7 @@ export function AppointerSheet({
     <SegButtons
       options={[
         { value: 'entry' as const, label: '実績の入力' },
-        { value: 'rate' as const, label: '率の一覧' },
-        { value: 'budget' as const, label: '予算の入力' },
+        { value: 'budget' as const, label: 'ストーリー' },
       ]}
       value={tab}
       onChange={setTab}
@@ -400,7 +371,7 @@ export function AppointerSheet({
   );
   const tabNote = (
     <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
-      {tab === 'entry' ? '各項目は「その段階まで進んだ数」を入力' : tab === 'rate' ? '指標以上は緑、未満は赤' : LANDING_HELP}
+      {tab === 'entry' ? '各項目は「通過した数」を入力' : LANDING_HELP}
     </span>
   );
 

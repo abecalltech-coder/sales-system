@@ -77,38 +77,31 @@ export function computeApSummary(days: string[], today: string, g: DayGetter) {
   return { workMin, workedDays, restDays, stats };
 }
 
-// ---- 流れ(コール数 → 有効 → 接触 → 主旨NG → クロージングNG → トスアップ → アポイント) ----
-// 各項目は「その段階まで進んだ数」。率は一つ前の項目に対する割合。
+// ---- 通過の流れ(コール数 → 有効数 → 接触 → アプローチ → 主旨 → テスクロ → デモサイト → クロージング → 電気 → トスアップ → アポイント) ----
+// 各項目は「その段階まで進んだ(通過した)数」。率は一つ前の項目に対する通過率。
 
-export const FUNNEL = [
-  { key: 'CALLS', label: 'コール数', short: 'コール' },
-  { key: 'VALID', label: '有効数', short: '有効' },
-  { key: 'CONTACT', label: 'オーナー接触数', short: '接触' },
-  { key: 'SHUSHI_NG', label: '主旨NG', short: '主旨NG' },
-  { key: 'CLOSING_NG', label: 'クロージングNG', short: 'CLNG' },
-  { key: 'TOSS_UP', label: 'トスアップ', short: 'トス' },
-  { key: 'APPOINTMENT', label: 'アポイント', short: 'アポ' },
-] as const;
-/** 日々の入力欄(実績の入力の並び)。流れの率に使わないNGも含む */
+/** 日々の入力欄(実績の入力の並び)。最後のトス・アポは実績列(PLAN_METRICS)で入力する */
 export const ENTRY_ITEMS = [
   { key: 'CALLS', label: 'コール数', short: 'コール' },
   { key: 'VALID', label: '有効数', short: '有効' },
   { key: 'CONTACT', label: 'オーナー接触数', short: '接触' },
-  { key: 'APPROACH_NG', label: 'アプローチNG', short: 'アプNG' },
-  { key: 'SHUSHI_NG', label: '主旨NG', short: '主旨NG' },
-  { key: 'TESCRO_NG', label: 'テスクロNG', short: 'テスNG' },
-  { key: 'DEMO_NG', label: 'デモサイトNG', short: 'デモNG' },
-  { key: 'CLOSING_NG', label: 'クロージングNG', short: 'CLNG' },
-  { key: 'DENKI_NG', label: '電気NG', short: '電気NG' },
+  { key: 'APPROACH_NG', label: 'アプローチ', short: 'アプ' },
+  { key: 'SHUSHI_NG', label: '主旨', short: '主旨' },
+  { key: 'TESCRO_NG', label: 'テスクロ', short: 'テス' },
+  { key: 'DEMO_NG', label: 'デモサイト', short: 'デモ' },
+  { key: 'CLOSING_NG', label: 'クロージング', short: 'CL' },
+  { key: 'DENKI_NG', label: '電気', short: '電気' },
+] as const;
+export const FUNNEL = [
+  ...ENTRY_ITEMS,
+  { key: 'TOSS_UP', label: 'トスアップ', short: 'トス' },
+  { key: 'APPOINTMENT', label: 'アポイント', short: 'アポ' },
 ] as const;
 /** i 番目の率 = FUNNEL[i+1] ÷ FUNNEL[i] */
-export const FUNNEL_RATE_LABELS = ['有効率', 'オーナー接触率', '主旨NG率', 'クロージングNG率', 'トスアップ率', 'アポイント率'];
-export const FUNNEL_RATE_SHORT = ['有効率', '接触率', '主旨率', 'CL率', 'トス率', 'アポ率'];
+export const FUNNEL_RATE_LABELS = ['有効率', 'オーナー接触率', 'アプローチ通過率', '主旨通過率', 'テスクロ通過率', 'デモサイト通過率', 'クロージング通過率', '電気通過率', 'トスアップ率', 'アポイント率'];
 
-/** 必要件数の見方: 1日 / 今日まで累計 / 月末まで残り */
-export type NeedMode = 'day' | 'cum' | 'rest';
-/** 逆算のもとにする予算 */
-export type NeedBase = 'toss' | 'appo';
+/** 通過率の見方: デイリー(今日) / 週間(今週=日曜始まり、今日まで) / 累計(月初〜今日) */
+export type PassMode = 'day' | 'week' | 'cum';
 
 /** 割合(0〜1)。分母が0なら null */
 export const ratioOf = (num: number, den: number) => (den > 0 ? num / den : null);
@@ -119,35 +112,18 @@ export function reachedBenchmark(rate: number | null, benchmark: number | null |
   return rate * 100 >= benchmark;
 }
 
-/**
- * 流れの累計と、予算からの逆算(要望)。
- * 累計は今日までの日だけ。必要件数は、予算の件数を今の率(月初〜今日の累計)でさかのぼって出す:
- * 例) アポ予算1件 ÷ アポイント率 = 必要なトスアップ数 → ÷ トスアップ率 = 必要なクロージングNG … コール数まで。
- */
-export function computeFunnel(days: string[], today: string, g: DayGetter, mode: NeedMode, base: NeedBase) {
+/** 通過数と通過率。デイリー=今日、週間=今週の日曜〜今日、累計=月初〜今日 */
+export function computePass(days: string[], today: string, g: DayGetter, mode: PassMode) {
   const counted = days.filter((d) => isCounted(d, today));
   const ref = days.includes(today) ? today : days[days.length - 1];
-  const cum = FUNNEL.map((f) => sum(counted, (d) => g.value(d, f.key)));
-  const refVals = FUNNEL.map((f) => (ref ? g.value(ref, f.key) : 0));
-  const rates = cum.map((v, i) => (i === 0 ? null : ratioOf(v, cum[i - 1])));
-
-  const startIdx = base === 'toss' ? 5 : 6;
-  const metric = PLAN_METRICS[base === 'toss' ? 0 : 1];
-  const monthPlan = sum(days, (d) => planOf(g, d, metric));
-  const budget =
-    mode === 'day'
-      ? ref
-        ? planOf(g, ref, metric)
-        : 0
-      : mode === 'cum'
-        ? sum(counted, (d) => planOf(g, d, metric))
-        : Math.max(0, monthPlan - cum[startIdx]);
-
-  const need: (number | null)[] = FUNNEL.map(() => null);
-  need[startIdx] = budget;
-  for (let i = startIdx; i >= 1; i--) {
-    const r = rates[i];
-    need[i - 1] = r ? (need[i] as number) / r : null;
+  let target: string[] = counted;
+  if (mode === 'day') target = ref ? [ref] : [];
+  if (mode === 'week' && ref) {
+    const dow = new Date(`${ref}T00:00:00Z`).getUTCDay();
+    const start = new Date(new Date(`${ref}T00:00:00Z`).getTime() - dow * 86400000).toISOString().slice(0, 10);
+    target = counted.filter((d) => d >= start && d <= ref);
   }
-  return { cum, refVals, rates, need, budget, monthPlan, startIdx };
+  const cum = FUNNEL.map((f) => sum(target, (d) => g.value(d, f.key)));
+  const rates = cum.map((v, i) => (i === 0 ? null : ratioOf(v, cum[i - 1])));
+  return { cum, rates };
 }
