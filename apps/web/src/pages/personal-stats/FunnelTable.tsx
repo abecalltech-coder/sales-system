@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { SegButtons, benchmarkColors, fmtPct1 } from './parts';
-import { DayGetter, FUNNEL, FUNNEL_RATE_LABELS, NeedBase, NeedMode, computeFunnel } from './apStats';
+import { DayGetter, ENTRY_ITEMS, FUNNEL, FUNNEL_RATE_LABELS, NeedBase, NeedMode, computeFunnel } from './apStats';
 import { api, ApiError } from '../../lib/api';
 import { useIsPhone } from '../../lib/useIsPhone';
 
@@ -143,6 +143,45 @@ export function FunnelTable({
   );
   const note = <div style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.6 }}>{explain}。各数字は「その段階まで進んだ数」、率は一つ前に対する割合です。</div>;
 
+  // NGの内訳(要望): 各NGの今日・累計と、オーナー接触数に対する割合(主旨NG・クロージングNGの流れの率と同じ分母)
+  const ngItems = ENTRY_ITEMS.filter((e) => e.key.endsWith('_NG'));
+  const counted = days.filter((d) => d <= today);
+  const ref = days.includes(today) ? today : days[days.length - 1];
+  const contactCum = counted.reduce((a, d) => a + getter.value(d, 'CONTACT'), 0);
+  const contactDay = ref ? getter.value(ref, 'CONTACT') : 0;
+  const pct = (n: number, den: number) => (den > 0 ? fmtPct1(n / den) : '—');
+  const ngBlock = (
+    <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
+      <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', fontSize: isPhone ? 12 : 13 }}>
+        <thead>
+          <tr style={{ background: 'var(--color-subtle)', color: 'var(--color-text-muted)', fontSize: 11 }}>
+            <th style={{ textAlign: 'left', padding: '4px 8px' }}>NGの内訳</th>
+            <th style={{ textAlign: 'right', padding: '4px 8px' }}>今日</th>
+            <th style={{ textAlign: 'right', padding: '4px 8px' }}>今日の率</th>
+            <th style={{ textAlign: 'right', padding: '4px 8px' }}>累計</th>
+            <th style={{ textAlign: 'right', padding: '4px 8px' }}>累計の率</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ngItems.map((e) => {
+            const cum = counted.reduce((a, d) => a + getter.value(d, e.key), 0);
+            const day = ref ? getter.value(ref, e.key) : 0;
+            return (
+              <tr key={e.key}>
+                <td style={{ padding: '4px 8px', fontWeight: 700, borderTop: '1px solid var(--color-sunken)' }}>{e.label}</td>
+                <td style={{ padding: '4px 8px', textAlign: 'right', borderTop: '1px solid var(--color-sunken)' }}>{day}</td>
+                <td style={{ padding: '4px 8px', textAlign: 'right', borderTop: '1px solid var(--color-sunken)' }}>{pct(day, contactDay)}</td>
+                <td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700, borderTop: '1px solid var(--color-sunken)' }}>{cum}</td>
+                <td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 700, borderTop: '1px solid var(--color-sunken)' }}>{pct(cum, contactCum)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div style={{ fontSize: 10.5, color: 'var(--color-text-muted)', padding: '3px 8px' }}>率 = 各NG ÷ オーナー接触数</div>
+    </div>
+  );
+
   // ---- 携帯: 縦に流れる ----
   if (isPhone) {
     return (
@@ -194,6 +233,7 @@ export function FunnelTable({
             );
           })}
         </div>
+        {ngBlock}
       </div>
     );
   }
@@ -240,6 +280,7 @@ export function FunnelTable({
           </tbody>
         </table>
       </div>
+      {ngBlock}
     </div>
   );
 }
