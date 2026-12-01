@@ -30,6 +30,7 @@ export class CreateTossCaseDto {
   @IsOptional() @IsString() industry?: string;
   @IsOptional() @IsString() hook?: string;
   @IsOptional() @IsString() existingContract?: string;
+  @IsOptional() @IsString() forwardNote?: string; // 転送
   @IsOptional() @IsString() region?: string; // 地域(一括投入)
   @IsOptional() @IsString() preConfirmStatusId?: string;
   @IsOptional() @IsString() progressStatusId?: string;
@@ -86,6 +87,7 @@ export class UpdateTossCaseDto {
   @IsOptional() @IsString() industry?: string;
   @IsOptional() @IsString() hook?: string;
   @IsOptional() @IsString() existingContract?: string;
+  @IsOptional() @IsString() forwardNote?: string; // 転送
   @IsOptional() @IsString() preConfirmStatusId?: string;
   @IsOptional() @IsString() progressStatusId?: string;
   @IsOptional() @IsString() ngReasonStatusId?: string;

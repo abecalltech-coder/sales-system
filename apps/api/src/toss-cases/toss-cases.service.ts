@@ -92,7 +92,7 @@ export class TossCasesService {
         take: params.pageSize,
         // 次回対応日時が近い順に上から並べる(未設定は末尾)。要望: 次回対応日時順で自動並び替え。
         orderBy: [{ nextActionAt: { sort: 'asc', nulls: 'last' } }, { receivedAt: 'desc' }],
-        include: { customer: true, appointment: { select: { id: true, caseNumber: true } } },
+        include: { customer: true, appointment: { select: { id: true, caseNumber: true, memo: true } } },
       }),
       this.prisma.tossCase.count({ where }),
     ]);
@@ -171,6 +171,7 @@ export class TossCasesService {
         industry: dto.industry,
         hook: dto.hook,
         existingContract: dto.existingContract,
+        forwardNote: dto.forwardNote,
         preConfirmStatusId: dto.preConfirmStatusId,
         progressStatusId,
         ngReasonStatusId: dto.ngReasonStatusId,

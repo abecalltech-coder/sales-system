@@ -34,6 +34,7 @@ const HEADER_LABELS = {
   industry: '業種',
   hook: 'フック',
   existingContract: '既契約',
+  forwardNote: '転送',
   appointmentMemo: 'アポFMT',
 } as const;
 
@@ -71,7 +72,7 @@ const monthDay = (key: string) => {
  * トス実績の一括投入(要望)。案件管理と同じ「表をそのまま貼り付け→見出し行の列名で
  * 対応する項目に取り込む」方式。貼り付け後に確認画面を挟み、内容を見てから取り込む。
  * 店舗連絡先・住所は表の値をそのまま入れる(要望)。進捗が前確OKの行はアポ詳細も作り、本文に「アポFMT」列を使う。
- * 「アポ実績入力」「転送」はトス案件に対応する項目が無いため取り込まない。
+ * 「転送」は転送列へ取り込む。「アポ実績入力」(アポ詳細の有無で自動)・「前確FMT生成」は取り込まない。
  */
 export function BulkImportTossCasesModal({
   preConfirmOptions,
@@ -156,6 +157,7 @@ export function BulkImportTossCasesModal({
         set('industry', get(col.industry));
         set('hook', get(col.hook));
         set('existingContract', get(col.existingContract));
+        set('forwardNote', get(col.forwardNote));
         const preConfirm = get(col.preConfirm);
         const progress = get(col.progress);
         const ngReason = get(col.ngReason);
@@ -286,7 +288,7 @@ export function BulkImportTossCasesModal({
                 店舗連絡先・住所は表の値をそのまま入れます。対応中フラグが「対応中」の行は架電中にします。
                 前確OKの行はアポ詳細も作り、本文に「アポFMT」列を使います(空ならアポ詳細FMTから作成)。
                 次回対応日が別の月の行は、トス日の月と次回対応日の月の両方の一覧に出ます。
-                「アポ実績入力」「転送」の列は取り込みません。
+                「アポ実績入力」「前確FMT生成」の列は取り込みません(アポ実績入力はアポ詳細があれば自動で済になります)。
               </p>
               <div style={{ maxHeight: '50vh', overflow: 'auto', border: '1px solid var(--color-border)', borderRadius: 8 }}>
                 <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>

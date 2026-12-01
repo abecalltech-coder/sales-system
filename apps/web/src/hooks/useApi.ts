@@ -110,6 +110,7 @@ export interface TossCaseListItem {
   industry: string | null;
   hook: string | null;
   existingContract: string | null;
+  forwardNote: string | null;
   preConfirmStatusId: string | null;
   progressStatusId: string | null;
   ngReasonStatusId: string | null;
@@ -117,7 +118,7 @@ export interface TossCaseListItem {
   callingByUserId: string | null;
   manualOrder: number | null;
   version: number;
-  appointment: { id: string; caseNumber: string } | null;
+  appointment: { id: string; caseNumber: string; memo?: string | null } | null;
 }
 
 export function useTossCases(params: {

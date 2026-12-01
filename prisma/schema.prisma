@@ -373,6 +373,7 @@ model TossCase {
   industry             String? // 業種
   hook                 String? // フック
   existingContract     String? // 既契約
+  forwardNote          String? // 転送(元シートの「転送」列。一括投入・手入力)
   region               String? // 地域(一括投入で取り込んだ値。住所から都道府県が取れないときに表示する)
   preConfirmStatusId   String? // 前確担当者(StatusMaster category=TOSS_PRE_CONFIRM)
   progressStatusId     String? // 進捗(StatusMaster category=TOSS_PROGRESS)

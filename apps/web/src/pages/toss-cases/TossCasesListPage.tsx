@@ -485,6 +485,16 @@ export function TossCasesListPage() {
       pasteValue: (r, text) => save(r, { hook: text.trim() || null }),
     },
     {
+      // 元シートの「アポ実績入力」: アポ詳細ができていれば 済、まだなら 未(自動。前確OKにすると済になる)
+      key: 'apoEntered',
+      label: 'アポ実績入力',
+      width: 90,
+      render: (r) => (
+        <span data-cell-readonly style={{ color: r.appointment ? 'var(--color-success)' : 'var(--color-text-faint)', fontWeight: 600 }}>{r.appointment ? '済' : '未'}</span>
+      ),
+      copyValue: (r) => (r.appointment ? '済' : '未'),
+    },
+    {
       key: 'existingContract',
       label: '既契約',
       width: 110,
@@ -494,6 +504,26 @@ export function TossCasesListPage() {
       ),
       copyValue: (r) => r.existingContract ?? '',
       pasteValue: (r, text) => save(r, { existingContract: text.trim() || null }),
+    },
+    {
+      key: 'forwardNote',
+      label: '転送',
+      width: 110,
+      render: (r) => <InlineText value={r.forwardNote} onSave={(v) => save(r, { forwardNote: v })} />,
+      copyValue: (r) => r.forwardNote ?? '',
+      pasteValue: (r, text) => save(r, { forwardNote: text.trim() || null }),
+    },
+    {
+      // 元シートの「アポFMT」: アポ詳細の本文(アポ詳細を開いて直す)。一覧では1行目だけ見せる
+      key: 'appointmentFmt',
+      label: 'アポFMT',
+      width: 200,
+      render: (r) => (
+        <span data-cell-readonly title={r.appointment?.memo ?? ''} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {(r.appointment?.memo ?? '').split('\n')[0]}
+        </span>
+      ),
+      copyValue: (r) => r.appointment?.memo ?? '',
     },
   ];
 
