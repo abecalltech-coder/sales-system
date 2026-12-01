@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { AppointerSheet } from './AppointerSheet';
 import { DepartmentSummary } from './DepartmentSummary';
+import { ApRanking } from './ApRanking';
 import { RoleBadge } from './parts';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
@@ -192,6 +193,19 @@ export function PersonalStatsPage() {
             実績はトス・アポから自動で出ます。入力すると上書きでき、消すと0、0も消すと自動の数字に戻ります
           </span>
         </div>
+
+        {departments.length > 0 && (
+          <ApRanking
+            departments={departments}
+            month={month}
+            onOpen={(id, dept) => {
+              const next = new URLSearchParams(params);
+              next.set('user', id);
+              next.set('dept', dept);
+              setParams(next, { replace: true });
+            }}
+          />
+        )}
 
         <div style={{ flex: 1 }}>
           {usersLoading || (selectedId && isLoading) ? (

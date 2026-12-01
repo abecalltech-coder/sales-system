@@ -62,6 +62,9 @@ export function CloseReportPage() {
   const [savedId, setSavedId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // ポップアップ内で文面を直したとき(null=自動で作った文面のまま)
+  const [editedText, setEditedText] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number>();
@@ -102,7 +105,8 @@ export function CloseReportPage() {
     }
   }, [draftKey, loaded, values, savedId]);
 
-  const text = useMemo(() => (config ? buildText(config, values, (n) => n) : ''), [config, values]);
+  const builtText = useMemo(() => (config ? buildText(config, values, (n) => n) : ''), [config, values]);
+  const text = editedText ?? builtText;
 
   const setTop = (key: string, v: string) => setValues((cur) => ({ ...cur, [key]: v }));
   const setResult = (i: number, key: string, v: string) =>
@@ -131,7 +135,11 @@ export function CloseReportPage() {
   };
 
   // 必須項目は設けない(要望: 未入力があってもそのまま作成・コピーできる)
-  const openSheet = () => setSheetOpen(true);
+  const openSheet = () => {
+    setEditedText(null);
+    setEditing(false);
+    setSheetOpen(true);
+  };
 
   const copyAndSave = async () => {
     if (await copyText(text, str(values.storeName))) flash('コピーしました');
@@ -141,10 +149,18 @@ export function CloseReportPage() {
     });
   };
 
+  // 一時保存(要望): コピーせずに履歴へ残す。あとで履歴の「直す」から続けられる
+  const tempSave = () =>
+    save.mutate(undefined, {
+      onSuccess: () => flash('一時保存しました'),
+      onError: (e) => flash(e instanceof ApiError ? e.message : '保存に失敗しました'),
+    });
+
   const startNew = () => {
     if (!window.confirm('入力内容を消して新しい報告を始めますか？')) return;
     setValues({ ...emptyValues(), visitDate: today(), ...(me ? { closer: me.name } : {}) });
     setSavedId(null);
+    setEditedText(null);
     setSheetOpen(false);
     window.scrollTo({ top: 0 });
   };
@@ -230,35 +246,24 @@ export function CloseReportPage() {
             クローズ報告
           </h1>
           {savedId && <span style={{ fontSize: 11, color: 'var(--color-success)' }}>保存済み(直すと上書き)</span>}
-          <button onClick={() => setHistoryOpen(true)} style={{ padding: isPhone ? '7px 12px' : undefined }}>
-            報告履歴
+          <button className="btn-primary" onClick={startNew} style={{ padding: isPhone ? '7px 12px' : undefined }}>
+            新しい報告を始める
           </button>
         </div>
 
-        {isPhone ? (
-          form
-        ) : (
-          <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-            <div style={{ flex: 1, minWidth: 0, maxWidth: 600 }}>
-              {form}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={startNew}>新しい報告を始める</button>
-              </div>
-            </div>
-            {/* PC は右に完成テキストを常に表示する */}
-            <div style={{ width: 400, flexShrink: 0, position: 'sticky', top: 12 }}>
-              <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 10, boxShadow: 'var(--shadow-sm)', padding: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <b style={{ flex: 1, fontSize: 13 }}>報告テキスト</b>
-                  <button className="btn-primary" disabled={save.isPending} onClick={() => void copyAndSave()}>
-                    コピーして保存
-                  </button>
-                </div>
-                <pre style={preStyle(false)}>{text}</pre>
-              </div>
-            </div>
-          </div>
-        )}
+        <div style={{ maxWidth: 600 }}>
+          {form}
+          {/* PC は作成ボタンをフォームの下に置く(携帯は画面下に固定) */}
+          {!isPhone && (
+            <button className="btn-primary" onClick={openSheet} style={{ width: '100%', padding: '10px 0', fontSize: 14, marginBottom: 14 }}>
+              報告テキストを作成
+            </button>
+          )}
+          {/* 報告履歴は一番下(要望) */}
+          <button onClick={() => setHistoryOpen(true)} style={{ width: '100%', padding: isPhone ? '11px 0' : '8px 0', fontSize: 13 }}>
+            報告履歴
+          </button>
+        </div>
       </div>
 
       {isPhone && (
@@ -275,14 +280,9 @@ export function CloseReportPage() {
             padding: '10px 16px',
           }}
         >
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button onClick={startNew} style={{ flex: 1, padding: '11px 0', fontSize: 13 }}>
-              新しく始める
-            </button>
-            <button className="btn-primary" onClick={openSheet} style={{ flex: 2, padding: '11px 0', fontSize: 14 }}>
-              報告テキストを作成
-            </button>
-          </div>
+          <button className="btn-primary" onClick={openSheet} style={{ width: '100%', padding: '11px 0', fontSize: 14 }}>
+            報告テキストを作成
+          </button>
         </div>
       )}
 
@@ -305,13 +305,32 @@ export function CloseReportPage() {
               <b style={{ flex: 1, fontSize: 16 }}>報告テキスト</b>
               <button onClick={() => setSheetOpen(false)}>閉じる</button>
             </div>
-            <pre style={{ ...preStyle(isPhone), marginTop: 14, overflow: 'auto', flex: 1 }}>{text}</pre>
-            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-              <button onClick={() => setSheetOpen(false)} style={{ flex: 1, padding: '11px 0', fontSize: 13 }}>
-                内容を直す
+            {editing ? (
+              <textarea
+                value={text}
+                onChange={(e) => setEditedText(e.target.value)}
+                style={{ ...preStyle(isPhone), marginTop: 14, flex: 1, minHeight: 280, resize: 'none', width: '100%' }}
+              />
+            ) : (
+              <pre style={{ ...preStyle(isPhone), marginTop: 14, overflow: 'auto', flex: 1 }}>{text}</pre>
+            )}
+            {editedText != null && (
+              <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 6 }}>
+                文面を直しています(入力欄を変えても、この直した文面が優先されます)。
+                <button type="button" className="btn-ghost" onClick={() => { setEditedText(null); setEditing(false); }} style={{ fontSize: 11 }}>
+                  自動の文面に戻す
+                </button>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button onClick={() => setEditing((e) => { if (!e && editedText == null) setEditedText(builtText); return !e; })} style={{ flex: 1, padding: '11px 0', fontSize: 13 }}>
+                {editing ? '編集を終える' : '編集'}
+              </button>
+              <button disabled={save.isPending} onClick={tempSave} style={{ flex: 1, padding: '11px 0', fontSize: 13 }}>
+                一時保存
               </button>
               <button className="btn-primary" disabled={save.isPending} onClick={copyAndSave} style={{ flex: 2, padding: '11px 0', fontSize: 14 }}>
-                {save.isPending ? '保存中...' : savedId ? 'コピーして上書き保存' : 'コピーして保存'}
+                {save.isPending ? '保存中...' : '保存/コピー'}
               </button>
             </div>
           </div>
@@ -329,6 +348,7 @@ export function CloseReportPage() {
             if (!window.confirm('今の入力内容をこの報告に置き換えて直しますか？')) return;
             setValues(r.values?.results ? r.values : { ...emptyValues(), ...r.values });
             setSavedId(r.id);
+            setEditedText(null);
             setHistoryOpen(false);
             window.scrollTo({ top: 0 });
           }}

@@ -49,10 +49,9 @@ export const FUNNEL_KEYS = ['CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_N
 const ACTUAL_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS];
 const DAILY_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS, ...PLAN_KEYS];
 /** 率の指標(管理者が入力。全員共通): 有効率・オーナー接触率・主旨NG率・クロージングNG率・トスアップ率・アポイント率 */
-// 通過率の指標(11項目の流れ=10個)。以前の6個(personalStatsBenchmarks)は 有効率・接触率 だけ引き継ぐ
-export const BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks2';
-const OLD_BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks';
-const BENCHMARK_COUNT = 10;
+// 通過率の指標: 11項目それぞれの1日の目標件数(%は画面で 数字÷一つ前の数字 を自動計算)
+export const BENCHMARK_SETTING_KEY = 'personalStatsBenchmarks3';
+const BENCHMARK_COUNT = 11;
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 const todayJst = () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 /** 着地見込みを手入力できる日か(明日以降) */
@@ -151,10 +150,7 @@ export class PersonalStatsService {
   /** 率の指標(全員共通)。未設定は null */
   async benchmarks(): Promise<(number | null)[]> {
     const row = await this.prisma.systemSetting.findUnique({ where: { key: BENCHMARK_SETTING_KEY } });
-    if (!row) {
-      const old = (await this.prisma.systemSetting.findUnique({ where: { key: OLD_BENCHMARK_SETTING_KEY } }))?.value;
-      return Array.from({ length: BENCHMARK_COUNT }, (_, i) => (i < 2 && Array.isArray(old) && typeof old[i] === 'number' ? (old[i] as number) : null));
-    }
+    if (!row) return Array.from({ length: BENCHMARK_COUNT }, () => null);
     const v = row.value;
     return Array.from({ length: BENCHMARK_COUNT }, (_, i) => (Array.isArray(v) && typeof v[i] === 'number' ? (v[i] as number) : null));
   }
@@ -162,7 +158,7 @@ export class PersonalStatsService {
   /** 指標は管理者だけが入力できる(要望: 管理者が手打ちして全員の指標欄に反映) */
   async saveBenchmarks(user: AuthenticatedUser, dto: SaveBenchmarksDto) {
     if (!user.roles.some((r) => ADMIN_ROLES.includes(r))) throw new ForbiddenException('指標は管理者だけが入力できます');
-    const values = dto.values.map((v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(100, Math.max(0, Math.round(Number(v) * 10) / 10))));
+    const values = dto.values.map((v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(1000000, Math.max(0, Math.round(Number(v) * 10) / 10))));
     await this.prisma.systemSetting.upsert({
       where: { key: BENCHMARK_SETTING_KEY },
       update: { value: values as never },
