@@ -44,7 +44,8 @@ const PLAN_KEYS = ['TOSS_UP_BUDGET', 'TOSS_UP_REVISED', 'APPOINTMENT_BUDGET', 'A
  * アポインターの流れの入力(要望): コール数・有効数・オーナー接触数・主旨NG・クロージングNG(すべて「その段階まで進んだ数」)。
  * トスアップ・アポイントは既存の実績(TOSS_UP / APPOINTMENT)を使う。実績と同じく今日までだけ入力できる。
  */
-export const FUNNEL_KEYS = ['CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_NG'];
+// アプローチNG・テスクロNG・デモサイトNG・電気NG は日々の入力だけ(流れの率には使わない)
+export const FUNNEL_KEYS = ['CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_NG', 'APPROACH_NG', 'TESCRO_NG', 'DEMO_NG', 'DENKI_NG'];
 const ACTUAL_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS];
 const DAILY_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS, ...PLAN_KEYS];
 /** 率の指標(管理者が入力。全員共通): 有効率・オーナー接触率・主旨NG率・クロージングNG率・トスアップ率・アポイント率 */

@@ -6,7 +6,7 @@ import { useIsPhone } from '../../lib/useIsPhone';
 import { SegButtons, benchmarkColors, fmtPct1, fmtRate, rateColor } from './parts';
 import { FunnelTable } from './FunnelTable';
 import { CumulativeChart } from './charts';
-import { FUNNEL, FUNNEL_RATE_LABELS, FUNNEL_RATE_SHORT, LANDING_HELP, PLAN_METRICS, PlanMetric, computeApSummary, landingOf, fmtMinutes, fmtSeats, isCounted, ratioOf, todayKeyJst } from './apStats';
+import { ENTRY_ITEMS, FUNNEL, FUNNEL_RATE_LABELS, FUNNEL_RATE_SHORT, LANDING_HELP, PLAN_METRICS, PlanMetric, computeApSummary, landingOf, fmtMinutes, fmtSeats, isCounted, ratioOf, todayKeyJst } from './apStats';
 
 /**
  * アポインターのシート(要望): 日ごとの行に 稼働時間(1〜8hを15分刻み)・席数(稼働時間/176)と、
@@ -287,12 +287,12 @@ export function AppointerSheet({
   };
 
   /** 流れの入力列(コール数〜クロージングNG): その段階まで進んだ数。実績と同じく今日までの日だけ入力(要望) */
-  const funnelCol = (f: (typeof FUNNEL)[number]): Column<SheetRow> => ({
+  const funnelCol = (f: (typeof ENTRY_ITEMS)[number]): Column<SheetRow> => ({
     key: f.key,
     label: f.label,
     width: isPhone ? 42 : 78,
     locked: true,
-    group: isPhone ? undefined : { key: 'funnel', label: 'その段階まで進んだ数', background: 'var(--color-subtle)' },
+    group: isPhone ? undefined : { key: 'funnel', label: '日々の入力(件数)', background: 'var(--color-subtle)' },
     renderHeader: () => <span style={{ fontWeight: 700 }}>{isPhone ? f.short : f.label}</span>,
     render: (r) => {
       if (r.kind !== 'day') {
@@ -344,7 +344,7 @@ export function AppointerSheet({
     },
   });
 
-  const entryCols = [...FUNNEL.slice(0, 5).map(funnelCol), ...PLAN_METRICS.map(resultCol)];
+  const entryCols = [...ENTRY_ITEMS.map(funnelCol), ...PLAN_METRICS.map(resultCol)];
   const rateCols = FUNNEL_RATE_LABELS.map((_, i) => rateCol(i));
   const columns: Column<SheetRow>[] =
     tab === 'entry'

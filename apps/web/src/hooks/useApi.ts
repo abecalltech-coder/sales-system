@@ -529,7 +529,7 @@ export type PersonalMetricKey = 'TOSS_UP' | 'APPOINTMENT' | 'MEETING' | 'JUSETSU
 /** アポインターのシートの予算・稼働時間(分) */
 export type PersonalPlanKey = 'TOSS_UP_BUDGET' | 'TOSS_UP_REVISED' | 'APPOINTMENT_BUDGET' | 'APPOINTMENT_REVISED' | 'WORK_MINUTES';
 /** アポインターの流れの入力(コール数・有効数・オーナー接触数・主旨NG・クロージングNG。その段階まで進んだ数) */
-export type PersonalFunnelKey = 'CALLS' | 'VALID' | 'CONTACT' | 'SHUSHI_NG' | 'CLOSING_NG';
+export type PersonalFunnelKey = 'CALLS' | 'VALID' | 'CONTACT' | 'SHUSHI_NG' | 'CLOSING_NG' | 'APPROACH_NG' | 'TESCRO_NG' | 'DEMO_NG' | 'DENKI_NG';
 export type PersonalDailyKey = PersonalMetricKey | PersonalPlanKey | PersonalFunnelKey;
 
 export interface PersonalStatTarget {

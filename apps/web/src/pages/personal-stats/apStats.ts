@@ -89,6 +89,18 @@ export const FUNNEL = [
   { key: 'TOSS_UP', label: 'トスアップ', short: 'トス' },
   { key: 'APPOINTMENT', label: 'アポイント', short: 'アポ' },
 ] as const;
+/** 日々の入力欄(実績の入力の並び)。流れの率に使わないNGも含む */
+export const ENTRY_ITEMS = [
+  { key: 'CALLS', label: 'コール数', short: 'コール' },
+  { key: 'VALID', label: '有効数', short: '有効' },
+  { key: 'CONTACT', label: 'オーナー接触数', short: '接触' },
+  { key: 'APPROACH_NG', label: 'アプローチNG', short: 'アプNG' },
+  { key: 'SHUSHI_NG', label: '主旨NG', short: '主旨NG' },
+  { key: 'TESCRO_NG', label: 'テスクロNG', short: 'テスNG' },
+  { key: 'DEMO_NG', label: 'デモサイトNG', short: 'デモNG' },
+  { key: 'CLOSING_NG', label: 'クロージングNG', short: 'CLNG' },
+  { key: 'DENKI_NG', label: '電気NG', short: '電気NG' },
+] as const;
 /** i 番目の率 = FUNNEL[i+1] ÷ FUNNEL[i] */
 export const FUNNEL_RATE_LABELS = ['有効率', 'オーナー接触率', '主旨NG率', 'クロージングNG率', 'トスアップ率', 'アポイント率'];
 export const FUNNEL_RATE_SHORT = ['有効率', '接触率', '主旨率', 'CL率', 'トス率', 'アポ率'];
