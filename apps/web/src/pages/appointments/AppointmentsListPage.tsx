@@ -458,6 +458,30 @@ export function AppointmentsListPage() {
 
   // 進捗のグループ(ET→成約→保留A→保留B→新規→その他→NG/失注)順に並べ、グループ内は商談日時昇順(要望)。
   // 手動並び替えモード時は manualOrder 昇順にする。
+  // ET実績(要望): 部署ごとのET・成約・重説OKの件数。進捗がETになった案件が自動で数字に入る
+  const etSummary = useMemo(() => {
+    const etId = progressOptions?.find((s) => s.internalCode === 'PROG_ET')?.id;
+    const dealId = progressOptions?.find((s) => s.displayName === '成約')?.id;
+    const depts = (departmentOptions ?? []).filter((d) => ['CH東', 'CH西', 'CT東'].some((n) => d.displayName.replace(/\s/g, '').includes(n)));
+    const line = (label: string, match: (r: AppointmentListItem) => boolean) => {
+      const rs = rawRows.filter(match);
+      return {
+        label,
+        et: etId ? rs.filter((r) => r.progressStatusId === etId).length : 0,
+        deal: dealId ? rs.filter((r) => r.progressStatusId === dealId).length : 0,
+        okCount: rs.filter((r) => r.importantMattersOkAt).length,
+      };
+    };
+    const lines = depts.map((d) => line(d.displayName, (r) => r.department === d.id || r.department === d.displayName));
+    const all = {
+      label: '直販ALL',
+      et: lines.reduce((a, l) => a + l.et, 0),
+      deal: lines.reduce((a, l) => a + l.deal, 0),
+      okCount: lines.reduce((a, l) => a + l.okCount, 0),
+    };
+    return [...lines, all];
+  }, [rawRows, progressOptions, departmentOptions]);
+
   const rows = useMemo(() => {
     const filtered = rawRows.filter((r) =>
       Object.entries(filters).every(([key, sel]) => {
@@ -511,6 +535,26 @@ export function AppointmentsListPage() {
             前月の未完了も表示
           </label>
         </div>
+
+        <table style={{ borderCollapse: 'collapse', fontSize: 12, marginBottom: 8, textAlign: 'center' }}>
+          <thead>
+            <tr>
+              {['ET実績', 'ET', '成約', '重説OK'].map((h) => (
+                <th key={h} style={{ background: '#073763', color: '#fff', padding: '2px 12px', border: '1px solid var(--color-border)' }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {etSummary.map((l) => (
+              <tr key={l.label} style={l.label === '直販ALL' ? { background: '#ffff00', fontWeight: 600 } : undefined}>
+                <td style={{ padding: '2px 12px', border: '1px solid var(--color-border)' }}>{l.label}</td>
+                <td style={{ padding: '2px 12px', border: '1px solid var(--color-border)' }}>{l.et}</td>
+                <td style={{ padding: '2px 12px', border: '1px solid var(--color-border)' }}>{l.deal}</td>
+                <td style={{ padding: '2px 12px', border: '1px solid var(--color-border)' }}>{l.okCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
         <DataTable
           tableKey="appointments"
