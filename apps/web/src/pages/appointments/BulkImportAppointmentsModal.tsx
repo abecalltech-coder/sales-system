@@ -109,8 +109,8 @@ export function BulkImportAppointmentsModal({
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<{ created: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
 
-  // アポ日(日単位)+店舗名が一致する行は重複として取り込まない(要望)
-  const dedupKey = (dateIso: string, store: string) => `${isoToDateKey(dateIso)}|${store.trim().toLowerCase()}`;
+  // 店舗名が一致する行は(日付が違っても)重複として取り込まない(要望)
+  const dedupKey = (store: string) => store.trim().toLowerCase();
 
   const submit = async () => {
     setError(null);
@@ -141,7 +141,7 @@ export function BulkImportAppointmentsModal({
       // 重複判定のため既存のアポ詳細を全件取得しておく(アポ日+店舗名が一致するものは取り込まない)
       const existing = await fetchAllAppointments();
       const existingKeys = new Set(
-        existing.filter((it) => it.createdAt && it.customer?.corporateName).map((it) => dedupKey(it.createdAt, it.customer!.corporateName!)),
+        existing.filter((it) => it.customer?.corporateName).map((it) => dedupKey(it.customer!.corporateName!)),
       );
       const batchKeys = new Set<string>();
 
@@ -348,8 +348,8 @@ export function BulkImportAppointmentsModal({
           skipped += 1;
           continue;
         }
-        if (typeof values.createdAt === 'string' && typeof values.corporateName === 'string') {
-          const key = dedupKey(values.createdAt, values.corporateName);
+        if (typeof values.corporateName === 'string' && values.corporateName.trim()) {
+          const key = dedupKey(values.corporateName);
           if (existingKeys.has(key) || batchKeys.has(key)) {
             duplicates += 1;
             continue;
@@ -395,7 +395,7 @@ export function BulkImportAppointmentsModal({
               {summary.duplicates > 0 && (
                 <>
                   <br />
-                  アポ日・店舗名が一致する重複{summary.duplicates}件は除外しました。
+                  店舗名が一致する重複{summary.duplicates}件は除外しました。
                 </>
               )}
               {summary.skipped > 0 && (
