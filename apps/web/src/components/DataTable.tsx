@@ -84,6 +84,8 @@ interface DataTableProps<T> {
   hideRowNumbers?: boolean;
   /** 右クリックメニューからセルごとの文字色・太字を設定できるようにする(全員共有・tableKey 必須) */
   cellTextColor?: boolean;
+  /** 左端の行番号(№)の列に行の色を付けない(アポ実績) */
+  plainGutter?: boolean;
   /** 指定すると携帯では1件2行のコンパクト表示にする(要望)。「表で見る」で従来の表にも切り替えられる */
   mobileCard?: MobileCardConfig<T>;
 }
@@ -183,6 +185,7 @@ interface RowProps<T> {
   onCellBlur: (rowId: string, colKey: string) => void;
   freezeFirstColumn: boolean;
   styleOf?: (rowId: string, colKey: string) => CellStyle | undefined;
+  plainGutter?: boolean;
 }
 
 /**
@@ -217,6 +220,7 @@ function RowInner<T>({
   onCellBlur,
   freezeFirstColumn,
   styleOf,
+  plainGutter,
 }: RowProps<T>) {
   const restingBackground: string = String(
     rowStyle?.(row)?.background ?? (i % 2 === 1 ? 'var(--color-sunken)' : 'transparent'),
@@ -264,7 +268,11 @@ function RowInner<T>({
             cursor: reorderable ? 'grab' : 'pointer',
             borderRight: '1px solid var(--color-border)',
             background:
-              selBounds && i >= selBounds.r0 && i <= selBounds.r1 ? 'var(--color-primary-soft)' : stickyBackground,
+              selBounds && i >= selBounds.r0 && i <= selBounds.r1
+                ? 'var(--color-primary-soft)'
+                : plainGutter
+                  ? 'var(--color-surface)'
+                  : stickyBackground,
           }}
         >
           {i + 1}
@@ -634,6 +642,7 @@ function DataTableGrid<T>({
   pageScroll = false,
   hideRowNumbers = false,
   cellTextColor = false,
+  plainGutter = false,
 }: DataTableProps<T>) {
   const cellStyles = useCellStyles(cellTextColor && tableKey ? tableKey : '');
   const styleOf = cellTextColor && tableKey ? cellStyles.styleOf : undefined;
@@ -1784,6 +1793,7 @@ function DataTableGrid<T>({
                       onCellBlur={handleCellBlur}
                       freezeFirstColumn={freezeFirstColumn}
                       styleOf={styleOf}
+                      plainGutter={plainGutter}
                     />
                   );
                 })}

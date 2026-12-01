@@ -626,7 +626,7 @@ export class AppointmentsService {
       const meetingStartAt = dto.meetingStartAt ? new Date(dto.meetingStartAt) : undefined;
       const createdAt = dto.createdAt ? new Date(dto.createdAt) : undefined;
 
-      await this.prisma.appointment.create({
+      const createdAppt = await this.prisma.appointment.create({
         data: {
           caseNumber,
           customerId,
@@ -672,6 +672,13 @@ export class AppointmentsService {
           updatedBy: actorUserId,
         },
       });
+      // 進捗がETで入ってきた行はET管理(ET実績)にも反映する(要望。update()と同じ自動処理・重複しない)
+      if (dto.progressStatusId) {
+        const prog = await this.prisma.statusMaster.findUnique({ where: { id: dto.progressStatusId } });
+        if (prog?.internalCode === 'PROG_ET') {
+          await this.contracts.createFromAppointmentAutomation(createdAppt.id, actorUserId).catch(() => undefined);
+        }
+      }
       count += 1;
     }
     return { ok: true, count };

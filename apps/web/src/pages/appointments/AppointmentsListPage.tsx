@@ -29,7 +29,7 @@ type FilterValueFn = (r: AppointmentListItem) => string;
 export function AppointmentsListPage() {
   const [page, setPage] = useState(1);
   const [periodMonth] = usePeriodMonth();
-  const [includePrevMonth, setIncludePrevMonth] = useState(false);
+  const [includePrevMonth, setIncludePrevMonth] = useState(true);
   // 列フィルター(Googleスプレッドシート風、トスと同仕様)。自分の画面だけのローカルstateで他ユーザーには共有しない。
   const [filters, setFilters] = useState<Record<string, Set<string> | null>>({});
   // 1画面で全件表示(要望)。描画は DataTable の仮想スクロールで画面付近の行だけに抑える
@@ -378,7 +378,7 @@ export function AppointmentsListPage() {
         <InlineSelect
           // 選択肢に無い進捗(無効化された値など)はIDをそのまま出さず空欄にする
           value={progressOptions?.some((s) => s.id === r.progressStatusId) ? r.progressStatusId : null}
-          options={progressOptions?.map((s) => ({ id: s.id, label: s.displayName, color: s.color, textColor: s.textColor })) ?? []}
+          options={progressOptions?.map((s) => ({ id: s.id, label: s.displayName, color: s.color })) ?? []}
           onSave={(v) => save(r, { progressStatusId: v })}
           colored
           style={{ borderRadius: 999, padding: '2px 6px', fontSize: 11, fontWeight: 600, textAlign: 'center' }}
@@ -514,7 +514,7 @@ export function AppointmentsListPage() {
 
         <DataTable
           tableKey="appointments"
-          cellTextColor
+          plainGutter
           columns={columns}
           mobileCard={{
             title: 'storeName',
@@ -529,7 +529,11 @@ export function AppointmentsListPage() {
           loading={isLoading}
           onPageChange={setPage}
           getRowId={(r) => r.id}
-          rowStyle={masterRowColors}
+          rowStyle={(r) => {
+            // 文字色は全部黒(要望): マスタの文字色は使わず、塗りつぶしだけ使う
+            const st = masterRowColors(r);
+            return st ? { ...st, color: '#000' } : st;
+          }}
           onCellFocus={presence.notifyFocus}
           onCellBlur={presence.notifyBlur}
           cellCursor={presence.cellCursor}
