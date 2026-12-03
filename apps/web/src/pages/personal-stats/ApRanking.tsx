@@ -7,7 +7,8 @@ import { SegButtons } from './parts';
 import { PassMode, isCounted, todayKeyJst } from './apStats';
 
 /**
- * アポイント数ランキング(要望): 全部署のAP・APリーダーを、アポイント数の多い順に並べる。
+ * アポイント数ランキング(要望): 全部署のAP・APリーダーを、トス数・アポ数・平均値(アポ数÷稼働日数)で出し、平均値の高い順に並べる。
+ * 稼働日数=稼働時間が入っている日(今日まで)。
  * デイリー(今日)/週間(今週=日曜〜今日)/累計(月初〜今日)で切り替え。同数は同じ順位。名前を押すとその人のシートを開く。
  */
 export function ApRanking({ departments, month, onOpen }: { departments: { key: string; name: string }[]; month: string; onOpen: (userId: string, deptKey: string) => void }) {
@@ -23,7 +24,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
   if (results.some((r) => r.isLoading)) return null;
 
   const today = todayKeyJst();
-  const rows: { id: string; name: string; dept: string; count: number }[] = [];
+  const rows: { id: string; name: string; dept: string; count: number; toss: number; avg: number }[] = [];
   results.forEach((r, i) => {
     const data = r.data;
     if (!data) return;
@@ -38,13 +39,15 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
     }
     for (const m of data.members) {
       const count = target.reduce((a, d) => a + (m.values[d]?.APPOINTMENT?.value ?? m.auto[d]?.['APPOINTMENT' as PersonalMetricKey] ?? 0), 0);
-      rows.push({ id: m.user.id, name: m.user.name, dept: departmentKeys[i], count });
+      const toss = target.reduce((a, d) => a + (m.values[d]?.TOSS_UP?.value ?? m.auto[d]?.['TOSS_UP' as PersonalMetricKey] ?? 0), 0);
+      const workDays = target.filter((d) => (m.values[d]?.WORK_MINUTES?.value ?? 0) > 0).length;
+      rows.push({ id: m.user.id, name: m.user.name, dept: departmentKeys[i], count, toss, avg: workDays > 0 ? count / workDays : 0 });
     }
   });
-  rows.sort((a, b) => b.count - a.count);
+  rows.sort((a, b) => b.avg - a.avg || b.count - a.count);
   let rank = 0;
   const ranked = rows.map((r, i) => {
-    if (i === 0 || r.count !== rows[i - 1].count) rank = i + 1;
+    if (i === 0 || r.avg !== rows[i - 1].avg) rank = i + 1;
     return { ...r, rank };
   });
   const deptName = (key: string) => departments.find((d) => d.key === key)?.name;
@@ -54,7 +57,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
   return (
     <div style={{ background: 'var(--color-surface)', border, borderRadius: 'var(--radius-md)', padding: isPhone ? '8px 10px' : '10px 12px', marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
-        <b style={{ fontSize: 13, color: 'var(--color-appo)' }}>アポイント数ランキング</b>
+        <b style={{ fontSize: 13, color: 'var(--color-appo)' }}>アポイントランキング(平均値順)</b>
         <SegButtons
           options={[
             { value: 'day' as PassMode, label: 'デイリー' },
@@ -76,7 +79,9 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
                 <th style={{ padding: '4px 12px' }}>順位</th>
                 <th style={{ padding: '4px 12px' }}>名前</th>
                 {!isPhone && <th style={{ padding: '4px 12px' }}>部署</th>}
-                <th style={{ padding: '4px 12px', color: 'var(--color-appo)' }}>アポイント</th>
+                <th style={{ padding: '4px 12px' }}>トス</th>
+                <th style={{ padding: '4px 12px' }}>アポ</th>
+                <th style={{ padding: '4px 12px', color: 'var(--color-appo)' }}>平均値</th>
               </tr>
             </thead>
             <tbody>
@@ -89,7 +94,9 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
                     </button>
                   </td>
                   {!isPhone && <td style={{ padding: '4px 12px', color: 'var(--color-text-muted)', borderTop: '1px solid var(--color-sunken)' }}>{deptName(r.dept) ?? ''}</td>}
-                  <td style={{ padding: '4px 12px', fontWeight: 700, fontSize: 15, color: 'var(--color-appo)', borderTop: '1px solid var(--color-sunken)' }}>{r.count}</td>
+                  <td style={{ padding: '4px 12px', borderTop: '1px solid var(--color-sunken)' }}>{r.toss}</td>
+                  <td style={{ padding: '4px 12px', borderTop: '1px solid var(--color-sunken)' }}>{r.count}</td>
+                  <td style={{ padding: '4px 12px', fontWeight: 700, fontSize: 15, color: 'var(--color-appo)', borderTop: '1px solid var(--color-sunken)' }}>{r.avg.toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>

@@ -266,5 +266,23 @@ export function FieldInput({
       </div>,
     );
   }
-  return wrap(<input value={(value as string) ?? ''} onChange={(e) => onText(e.target.value)} style={inputStyle} />);
+  // 単位がある項目は入力欄の右に単位を付ける(アポ登録の要望)
+  const unit = FIELD_UNITS[f.targetKey];
+  const input = <input value={(value as string) ?? ''} onChange={(e) => onText(e.target.value)} style={unit ? { ...inputStyle, flex: 1, minWidth: 0 } : inputStyle} />;
+  if (!unit) return wrap(input);
+  return wrap(
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      {input}
+      <span style={{ fontSize: 13, color: 'var(--color-text-muted)', whiteSpace: 'nowrap' }}>{unit}</span>
+    </div>,
+  );
 }
+
+/** 入力欄の右に出す単位(キーは TossFormField.targetKey) */
+const FIELD_UNITS: Record<string, string> = {
+  walkMinutes: '分',
+  contactAge: '歳',
+  charge: '円',
+  pointsJuryo: '地点',
+  pointsDoryoku: '地点',
+};
