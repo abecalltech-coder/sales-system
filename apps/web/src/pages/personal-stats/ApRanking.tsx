@@ -24,7 +24,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
   if (results.some((r) => r.isLoading)) return null;
 
   const today = todayKeyJst();
-  const rows: { id: string; name: string; dept: string; count: number; toss: number; avg: number }[] = [];
+  const rows: { id: string; name: string; dept: string; count: number; toss: number; avg: number; workDays: number }[] = [];
   results.forEach((r, i) => {
     const data = r.data;
     if (!data) return;
@@ -41,7 +41,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
       const count = target.reduce((a, d) => a + (m.values[d]?.APPOINTMENT?.value ?? m.auto[d]?.['APPOINTMENT' as PersonalMetricKey] ?? 0), 0);
       const toss = target.reduce((a, d) => a + (m.values[d]?.TOSS_UP?.value ?? m.auto[d]?.['TOSS_UP' as PersonalMetricKey] ?? 0), 0);
       const workDays = target.filter((d) => (m.values[d]?.WORK_MINUTES?.value ?? 0) > 0).length;
-      rows.push({ id: m.user.id, name: m.user.name, dept: departmentKeys[i], count, toss, avg: workDays > 0 ? count / workDays : 0 });
+      rows.push({ id: m.user.id, name: m.user.name, dept: departmentKeys[i], count, toss, workDays, avg: workDays > 0 ? count / workDays : 0 });
     }
   });
   rows.sort((a, b) => b.avg - a.avg || b.count - a.count);
@@ -79,6 +79,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
                 <th style={{ padding: '4px 12px' }}>順位</th>
                 <th style={{ padding: '4px 12px' }}>名前</th>
                 {!isPhone && <th style={{ padding: '4px 12px' }}>部署</th>}
+                <th style={{ padding: '4px 12px' }}>出勤日数</th>
                 <th style={{ padding: '4px 12px' }}>トス</th>
                 <th style={{ padding: '4px 12px' }}>アポ</th>
                 <th style={{ padding: '4px 12px', color: 'var(--color-appo)' }}>平均値</th>
@@ -94,6 +95,7 @@ export function ApRanking({ departments, month, onOpen }: { departments: { key: 
                     </button>
                   </td>
                   {!isPhone && <td style={{ padding: '4px 12px', color: 'var(--color-text-muted)', borderTop: '1px solid var(--color-sunken)' }}>{deptName(r.dept) ?? ''}</td>}
+                  <td style={{ padding: '4px 12px', borderTop: '1px solid var(--color-sunken)' }}>{r.workDays}</td>
                   <td style={{ padding: '4px 12px', borderTop: '1px solid var(--color-sunken)' }}>{r.toss}</td>
                   <td style={{ padding: '4px 12px', borderTop: '1px solid var(--color-sunken)' }}>{r.count}</td>
                   <td style={{ padding: '4px 12px', fontWeight: 700, fontSize: 15, color: 'var(--color-appo)', borderTop: '1px solid var(--color-sunken)' }}>{r.avg.toFixed(2)}</td>
