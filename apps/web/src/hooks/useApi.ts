@@ -673,6 +673,8 @@ export interface DealListItem {
   id: string;
   values: Record<string, unknown>;
   manualOrder: number;
+  /** 何月シートの案件か(YYYY-MM)。月の設定が無い案件は null */
+  periodMonth?: string | null;
   version: number;
 }
 

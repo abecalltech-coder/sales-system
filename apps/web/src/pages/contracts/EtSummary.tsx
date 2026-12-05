@@ -24,7 +24,7 @@ interface StoryData {
 /**
  * ET実績の集計表(要望)。列: 部署名/予算/ET/ET進捗/重説OK/重説OK進捗/席数/席生産/ET残件数/デジ着/日々必要件数。
  * - ET・重説OKは案件管理のデータを地点番号ごとに数える(同じ店舗名でも地点番号が違えば別。同じ地点番号は1件)
- *   ET=ステータスが「ET」、重説OK=ステータスが「ET」+「成約」(地点番号の数だけ数える。月では絞らない)
+ *   ET=ステータスが「ET」、重説OK=ステータスが「ET」+「成約」(地点番号の数だけ数える。開いている月のシートの案件だけ)
  * - 予算は部署・月ごとの手打ち(DepartmentStoryValue のセル eb)
  * - ET進捗/重説OK進捗=件数÷予算(22日稼働終わりが100%) 小数第1位
  * - 席数=部署のAPの稼働時間の月間合計÷176h(小数第1位)、席生産=ET÷席数(小数第2位)、ET残件数=予算−ET
@@ -88,11 +88,13 @@ export function EtSummary() {
     };
     const sets = GROUPS.map(() => ({ et: new Set<string>(), ok: new Set<string>() }));
     for (const d of dealsData?.items ?? []) {
+      // 開いている月のシートの案件だけ数える(月の設定が無い案件は数えない)
+      if (d.periodMonth !== periodMonth) continue;
       const gi = groupOfLabel(d.values.department);
       if (gi < 0) continue;
       const nums = splitNumbers(String(d.values.point_number ?? ''));
       const cnt = Math.max(1, Number(d.values.point_count) || 0);
-      // 地点番号が無い案件は、地点数ぶんの別の地点として数える
+      // 地点数は必ず入っている前提。地点番号が無い案件は、地点数ぶんの別の地点として数える
       const points = nums.length > 0 ? nums.map((n) => `p:${n}`) : Array.from({ length: cnt }, (_, i) => `d:${d.id}:${i}`);
       // U列(ステータス)の値で数える: ET=「ET」、重説OK=ET+「成約」
       const statusField = fields?.find((f) => f.fieldKey === 'status');

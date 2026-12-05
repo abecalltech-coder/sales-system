@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 const DATA_TYPES = ['TEXT', 'DATE', 'SELECT', 'USER'] as const;
@@ -48,6 +48,11 @@ export class BulkCreateDealsDto {
   @ValidateNested({ each: true })
   @Type(() => ImportIntoDealDto)
   updates?: ImportIntoDealDto[];
+
+  /** 取り込み先の月シート(YYYY-MM)。作成も追記もこの月にする */
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  periodMonth?: string;
 }
 
 export class UpdateDealDto {

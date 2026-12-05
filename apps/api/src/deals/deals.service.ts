@@ -171,7 +171,7 @@ export class DealsService {
   }
 
   // 一括投入(要望): 外部シートを貼り付けてまとめて作成する。既存行の先頭に積む(create()と同じ並び)。
-  async bulkCreate(rows: { values?: Record<string, unknown> }[], userId: string, updates: { id: string; values: Record<string, unknown> }[] = []) {
+  async bulkCreate(rows: { values?: Record<string, unknown> }[], userId: string, updates: { id: string; values: Record<string, unknown> }[] = [], periodMonth?: string) {
     let count = 0;
     const createdIds: string[] = [];
     if (rows.length > 0) {
@@ -186,6 +186,7 @@ export class DealsService {
               // 一括投入で作った案件の値は、次の一括投入で更新してよい
               importedKeys: Object.keys(values),
               manualOrder: base + i * 10,
+              ...(periodMonth ? { periodMonth } : {}),
               createdBy: userId,
               updatedBy: userId,
             },
@@ -204,6 +205,10 @@ export class DealsService {
       if (!existing) continue;
       const m = mergeImported((existing.values ?? {}) as Record<string, unknown>, existing.importedKeys, clean(u.values));
       protectedFields += m.protectedKeys.length;
+      // 取り込み先の月シートに入れる(値が変わらなくても月は合わせる)
+      if (periodMonth && existing.periodMonth !== periodMonth) {
+        await this.prisma.deal.updateMany({ where: { id: existing.id, version: existing.version }, data: { periodMonth } });
+      }
       if (m.changed.length === 0) continue;
       // 読んだあとに手で編集されていたら書き込まない(version で確認)
       const r = await this.prisma.deal.updateMany({

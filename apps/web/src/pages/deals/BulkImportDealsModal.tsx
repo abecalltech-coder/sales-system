@@ -68,15 +68,20 @@ const SHOP_SUPPORT_KEY = 'shop_support_attached';
 export function BulkImportDealsModal({
   fields,
   userOptions,
+  initialMonth,
   onClose,
   onImported,
 }: {
+  /** 最初に選ぶ月(画面で開いている月) */
+  initialMonth: string;
   fields: DealFieldItem[];
   userOptions: UserOption[];
   onClose: () => void;
   onImported: () => void;
 }) {
   const [text, setText] = useState('');
+  // 何月シートに入れるか(要望: 月ごとに投入。貼る案件は全部この月に入る)
+  const [month, setMonth] = useState(initialMonth);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<{
@@ -281,7 +286,7 @@ export function BulkImportDealsModal({
         setSubmitting(false);
         return;
       }
-      const res = await api.post<{ count: number; updated: number; protectedFields: number }>('/deals/bulk-create', { rows, updates });
+      const res = await api.post<{ count: number; updated: number; protectedFields: number }>('/deals/bulk-create', { rows, updates, periodMonth: month });
       setSummary({
         rowsRead,
         created: res.count,
@@ -313,6 +318,11 @@ export function BulkImportDealsModal({
             手打ち・システム内で入力した値は上書きせず、空欄と前回の一括投入で入った項目だけを記載します。
             申込名義が空の行は申込番号で纏め、どちらも空の行は取り込む項目が完全一致する場合に除外します。
           </p>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <b>何月シートに入れる</b>
+            <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ padding: 4, fontSize: 13 }} />
+            <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>貼った案件は全部この月に入ります</span>
+          </label>
           <div style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>
             {IMPORT_COLUMNS.map((c) => (c.key === SHOP_SUPPORT_KEY ? '獲得プラン(TMSあり)→店サポ付帯有無' : `${c.src}→${fields.find((f) => f.fieldKey === c.key)?.label ?? c.label}`)).join(' / ')}
           </div>

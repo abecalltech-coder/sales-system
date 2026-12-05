@@ -1001,6 +1001,8 @@ model Deal {
   // 一括投入で書き込めるのは空欄かここにある項目だけ。手で編集するとここから外れる
   importedKeys String[] @default([])
   manualOrder Int       @default(0)
+  // 何月シートの案件か("YYYY-MM")。ET実績の一括投入で選んだ月。null=月の設定が無い以前の案件
+  periodMonth String?
   version     Int       @default(1)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -1010,6 +1012,7 @@ model Deal {
 
   @@index([manualOrder])
   @@index([deletedAt])
+  @@index([periodMonth])
 }
 
 // サマリータブ「カスタムレポート作成」(要望)。対象データ・集計軸・指標・期間の組み合わせを

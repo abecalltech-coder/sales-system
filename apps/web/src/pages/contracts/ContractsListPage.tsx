@@ -369,6 +369,7 @@ export function ContractsListPage() {
       </div>
       {bulkOpen && (
         <BulkImportDealsModal
+          initialMonth={periodMonth}
           fields={dealFields ?? []}
           userOptions={dealUserOptions ?? []}
           onClose={() => setBulkOpen(false)}
