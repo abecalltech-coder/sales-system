@@ -12,7 +12,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // チャットの写真・アカウント写真(縮小済み data URL)を受け取れるよう上限を広げる
-  app.useBodyParser('json', { limit: '5mb' });
+  app.useBodyParser('json', { limit: '15mb' });
 
   app.use(
     helmet({

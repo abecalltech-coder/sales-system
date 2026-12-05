@@ -50,12 +50,13 @@ export async function uploadNoteImages(ownerType: NoteImageOwner, ownerId: strin
 }
 
 /** ドロップで画像を受け取る(PC)。ドラッグ中は枠を出す */
-export function useImageDrop(onFiles: (files: File[]) => void) {
+export function useImageDrop(onFiles: (files: File[]) => void, anyFile = false) {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   return {
     over,
+    canDrop: true,
     handlers: {
       onDragEnter: (e: React.DragEvent) => {
         if (!hasFiles(e)) return;
@@ -75,7 +76,7 @@ export function useImageDrop(onFiles: (files: File[]) => void) {
         e.preventDefault();
         depth.current = 0;
         setOver(false);
-        const files = Array.from(e.dataTransfer.files).filter((f) => !f.type || f.type.startsWith('image/'));
+        const files = Array.from(e.dataTransfer.files).filter((f) => anyFile || !f.type || f.type.startsWith('image/'));
         if (files.length) onFiles(files);
       },
     },

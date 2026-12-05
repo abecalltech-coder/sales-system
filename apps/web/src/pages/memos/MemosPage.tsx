@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { api, ApiError } from '../../lib/api';
-import { ImageAddButtons, NoteImageList, uploadNoteImages, useImageDrop } from '../../components/NoteImages';
+import { NoteImageList, uploadNoteImages, useImageDrop } from '../../components/NoteImages';
 
 interface Memo {
   id: string;
@@ -14,6 +14,34 @@ interface Memo {
   updatedAt: string;
   /** 貼った画像(要望) */
   imageIds: string[];
+  /** フォルダ(要望)。null=フォルダに入っていない */
+  folderId: string | null;
+  /** 貼ったファイル(エクセル・PDFなど。要望) */
+  files: NoteFileItem[];
+}
+
+interface NoteFileItem {
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+}
+
+interface Folder {
+  id: string;
+  name: string;
+}
+
+const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
+/** ファイルを base64 にして送る(10MBまで) */
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => reject(new Error('読み込めませんでした'));
+    r.readAsDataURL(file);
+  });
 }
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -26,20 +54,52 @@ export function MemosPage() {
   const isPhone = useIsPhone();
   const queryClient = useQueryClient();
   const { data: memos, isLoading } = useQuery({ queryKey: ['memos'], queryFn: () => api.get<Memo[]>('/memos') });
+  const { data: folders } = useQuery({ queryKey: ['memo-folders'], queryFn: () => api.get<Folder[]>('/memos/folders') });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 'all'=すべて / 'none'=フォルダに入れていないもの / フォルダID
+  const [folderFilter, setFolderFilter] = useState<string>('all');
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () => api.post<Memo>('/memos', { title: '無題のノート', body: '' }),
+    mutationFn: () => api.post<Memo>('/memos', { title: '無題のノート', body: '', folderId: folderFilter !== 'all' && folderFilter !== 'none' ? folderFilter : null }),
     onSuccess: (m) => {
-      queryClient.setQueryData<Memo[]>(['memos'], (cur) => [m, ...(cur ?? [])]);
+      queryClient.setQueryData<Memo[]>(['memos'], (cur) => [{ ...m, imageIds: [], files: [] }, ...(cur ?? [])]);
       setSelectedId(m.id);
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'ノートを作成できませんでした'),
   });
 
-  const list = (memos ?? []).filter((m) => !q || m.title.includes(q) || m.body.includes(q));
+  const list = (memos ?? []).filter(
+    (m) =>
+      (folderFilter === 'all' || (folderFilter === 'none' ? !m.folderId : m.folderId === folderFilter)) && (!q || m.title.includes(q) || m.body.includes(q)),
+  );
+  const currentFolder = folders?.find((f) => f.id === folderFilter) ?? null;
+  const addFolder = async () => {
+    const name = window.prompt('フォルダの名前');
+    if (!name?.trim()) return;
+    try {
+      const f = await api.post<Folder>('/memos/folders', { name: name.trim() });
+      await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
+      setFolderFilter(f.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'フォルダを作成できませんでした');
+    }
+  };
+  const renameFolder = async () => {
+    if (!currentFolder) return;
+    const name = window.prompt('フォルダの新しい名前', currentFolder.name);
+    if (!name?.trim()) return;
+    await api.patch(`/memos/folders/${currentFolder.id}`, { name: name.trim() });
+    await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
+  };
+  const removeFolder = async () => {
+    if (!currentFolder || !window.confirm(`フォルダ「${currentFolder.name}」を削除しますか？(中のノートは消えず、フォルダに入っていない状態に戻ります)`)) return;
+    await api.delete(`/memos/folders/${currentFolder.id}`);
+    setFolderFilter('all');
+    await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
+    await queryClient.invalidateQueries({ queryKey: ['memos'] });
+  };
   const selected = memos?.find((m) => m.id === selectedId) ?? null;
 
   // PCは最初のメモを開いておく
@@ -73,6 +133,32 @@ export function MemosPage() {
                   ＋ 新しいノート
                 </button>
               </div>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                {[{ id: 'all', name: 'すべて' }, { id: 'none', name: 'フォルダなし' }, ...(folders ?? [])].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFolderFilter(f.id)}
+                    className={folderFilter === f.id ? 'btn-primary' : undefined}
+                    style={{ fontSize: 11, padding: '2px 9px', borderRadius: 12 }}
+                  >
+                    {f.id === 'all' || f.id === 'none' ? f.name : `📁 ${f.name}`}
+                  </button>
+                ))}
+                <button type="button" onClick={() => void addFolder()} style={{ fontSize: 11, padding: '2px 9px', borderRadius: 12 }}>
+                  ＋ フォルダ
+                </button>
+              </div>
+              {currentFolder && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" onClick={() => void renameFolder()} style={{ fontSize: 11, padding: '2px 9px' }}>
+                    フォルダ名を変更
+                  </button>
+                  <button type="button" onClick={() => void removeFolder()} style={{ fontSize: 11, padding: '2px 9px', color: 'var(--color-danger)' }}>
+                    フォルダを削除
+                  </button>
+                </div>
+              )}
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名・本文で検索" style={{ height: 30, fontSize: 13 }} />
               {error && <p style={{ margin: 0, fontSize: 12, color: 'var(--color-danger)' }}>{error}</p>}
             </div>
@@ -120,7 +206,7 @@ export function MemosPage() {
         )}
         {showEditor &&
           (selected ? (
-            <MemoEditor key={selected.id} memo={selected} showBack={isPhone} onBack={() => setSelectedId(null)} onDeleted={() => setSelectedId(null)} />
+            <MemoEditor key={selected.id} memo={selected} folders={folders ?? []} showBack={isPhone} onBack={() => setSelectedId(null)} onDeleted={() => setSelectedId(null)} />
           ) : (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-faint)', fontSize: 13 }}>ノートを選ぶか、新しく作ってください</div>
           ))}
@@ -130,7 +216,7 @@ export function MemosPage() {
 }
 
 /** 本文の編集。入力が止まったら自動で保存する */
-function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBack: boolean; onBack: () => void; onDeleted: () => void }) {
+function MemoEditor({ memo, folders, showBack, onBack, onDeleted }: { memo: Memo; folders: Folder[]; showBack: boolean; onBack: () => void; onDeleted: () => void }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(memo.title);
   const [body, setBody] = useState(memo.body);
@@ -144,7 +230,7 @@ function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBac
     try {
       const m = await api.patch<Memo>(`/memos/${memo.id}`, patch);
       // 保存の返り値には画像が無いので、画像は手元のものを残す
-      queryClient.setQueryData<Memo[]>(['memos'], (cur) => (cur ?? []).map((x) => (x.id === m.id ? { ...m, imageIds: x.imageIds } : x)));
+      queryClient.setQueryData<Memo[]>(['memos'], (cur) => (cur ?? []).map((x) => (x.id === m.id ? { ...m, imageIds: x.imageIds, files: x.files } : x)));
       setStatus('saved');
     } catch {
       setStatus('error');
@@ -186,7 +272,52 @@ function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBac
     }
     await queryClient.invalidateQueries({ queryKey: ['memos'] });
   };
-  const drop = useImageDrop((files) => void addImages(files));
+  // 画像以外のファイル(エクセル・PDFなど。要望)
+  const addFiles = async (files: File[]) => {
+    setUploading(true);
+    const errors: string[] = [];
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) {
+        errors.push(`${f.name}: 10MBを超えています`);
+        continue;
+      }
+      try {
+        await api.post('/memos/files', { memoId: memo.id, name: f.name, mimeType: f.type || 'application/octet-stream', data: await readBase64(f) });
+      } catch (e) {
+        errors.push(`${f.name}: ${e instanceof ApiError ? e.message : '貼り付けできませんでした'}`);
+      }
+    }
+    setUploading(false);
+    await queryClient.invalidateQueries({ queryKey: ['memos'] });
+    if (errors.length) alert(errors.join('\n'));
+  };
+  const removeFile = async (id: string) => {
+    try {
+      await api.delete(`/memos/files/${id}`);
+    } catch {
+      alert('ファイルを削除できませんでした');
+    }
+    await queryClient.invalidateQueries({ queryKey: ['memos'] });
+  };
+  // ドロップ・ファイル選択は、画像なら画像として、それ以外はファイルとして貼る
+  const addAny = (files: File[]) => {
+    const imgs = files.filter((f) => f.type.startsWith('image/'));
+    const others = files.filter((f) => !f.type.startsWith('image/'));
+    if (imgs.length) void addImages(imgs);
+    if (others.length) void addFiles(others);
+  };
+  const drop = useImageDrop((files) => addAny(files), true);
+  const camera = useRef<HTMLInputElement>(null);
+  const photos = useRef<HTMLInputElement>(null);
+  const anyFile = useRef<HTMLInputElement>(null);
+  const [insertOpen, setInsertOpen] = useState(false);
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const list = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    setInsertOpen(false);
+    if (list.length) addAny(list);
+  };
+  const fileItems = memo.files ?? [];
   const imageIds = memo.imageIds ?? [];
 
   const remove = useMutation({
@@ -238,6 +369,19 @@ function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBac
         )}
         <span style={{ fontSize: 11, color: status === 'error' ? 'var(--color-danger)' : 'var(--color-text-faint)' }}>{statusText}</span>
         <span style={{ flex: 1 }} />
+        <select
+          value={memo.folderId ?? ''}
+          onChange={(e) => void save({ folderId: e.target.value || null } as Partial<Memo>)}
+          aria-label="フォルダ"
+          style={{ fontSize: 11, padding: '2px 6px', maxWidth: 140 }}
+        >
+          <option value="">フォルダなし</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
         <button type="button" onClick={() => void save({ pinned: !memo.pinned })} style={{ fontSize: 11, padding: '3px 10px' }}>
           {memo.pinned ? 'ピン留めを外す' : 'ピン留め'}
         </button>
@@ -280,7 +424,49 @@ function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBac
           }}
         />
         <NoteImageList ids={imageIds} onRemove={(id) => void removeImage(id)} />
-        <ImageAddButtons busy={uploading} onFiles={(files) => void addImages(files)} />
+        {fileItems.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {fileItems.map((f) => (
+              <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', border: '1px solid var(--color-border)', borderRadius: 6, fontSize: 12 }}>
+                <span aria-hidden>📎</span>
+                <a href={`/api/memos/files/${f.id}`} download={f.name} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {f.name}
+                </a>
+                <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>{sizeText(f.size)}</span>
+                <button type="button" onClick={() => window.confirm(`「${f.name}」を削除しますか？`) && void removeFile(f.id)} style={{ fontSize: 11, padding: '2px 8px', color: 'var(--color-danger)' }}>
+                  削除
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {/* 挿入ボタン(要望): 画像・ファイル(エクセル/PDFなど)をここから入れる。入れたものは本文の下に並ぶ */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
+          <input ref={photos} type="file" accept="image/*" multiple hidden onChange={pick} />
+          <input ref={anyFile} type="file" multiple hidden onChange={pick} />
+          <button type="button" className="btn-primary" disabled={uploading} onClick={() => setInsertOpen((v) => !v)} style={{ fontSize: 13, padding: '6px 16px' }}>
+            ＋ 挿入
+          </button>
+          {uploading && <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>貼り付け中...</span>}
+          {!uploading && <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>画像・エクセル・PDFなどを入れられます{drop.canDrop ? '(ここにドロップも可)' : ''}</span>}
+          {insertOpen && (
+            <>
+              <div onClick={() => setInsertOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+              <div className="popover" style={{ position: 'absolute', bottom: '110%', left: 0, zIndex: 41, display: 'flex', flexDirection: 'column', minWidth: 220, padding: 4 }}>
+                <button type="button" onClick={() => photos.current?.click()} style={{ textAlign: 'left', border: 'none', boxShadow: 'none', background: 'transparent', padding: '8px 10px', fontSize: 13 }}>
+                  🖼 画像を挿入(写真から選ぶ)
+                </button>
+                <button type="button" onClick={() => camera.current?.click()} style={{ textAlign: 'left', border: 'none', boxShadow: 'none', background: 'transparent', padding: '8px 10px', fontSize: 13 }}>
+                  📷 写真を撮って挿入
+                </button>
+                <button type="button" onClick={() => anyFile.current?.click()} style={{ textAlign: 'left', border: 'none', boxShadow: 'none', background: 'transparent', padding: '8px 10px', fontSize: 13 }}>
+                  📎 ファイルを挿入(エクセル・PDFなど)
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

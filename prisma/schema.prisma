@@ -1195,6 +1195,7 @@ model TaskProgress {
 model Memo {
   id        String    @id @default(uuid())
   userId    String
+  folderId  String?   // ノートのフォルダ(要望)。null=フォルダに入れていない
   title     String
   body      String    @default("")
   pinned    Boolean   @default(false)
@@ -1399,4 +1400,29 @@ model EtEntry {
 
   @@index([periodMonth])
   @@index([deletedAt])
+}
+
+// ノートのフォルダ(要望: ノートをフォルダで整理する)。自分専用
+model MemoFolder {
+  id        String    @id @default(uuid())
+  userId    String
+  name      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@index([userId])
+}
+
+// ノートに貼るファイル(要望: 画像以外にもエクセル・PDFなどを貼れる)。中身は bytea で持ち、ダウンロードで返す
+model NoteFile {
+  id        String   @id @default(uuid())
+  memoId    String
+  name      String
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([memoId])
 }
