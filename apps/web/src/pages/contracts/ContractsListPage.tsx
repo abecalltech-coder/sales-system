@@ -127,6 +127,12 @@ export function ContractsListPage() {
             return st ? { ...st, color: '#000' } : st;
           }}
           plainGutter
+          mobileCard={{
+            title: '店舗名',
+            badge: '進捗',
+            badgeColor: (r) => masterRowColors(r)?.background as string | undefined,
+            meta: ['アポ日', '訪問日', '部署', 'AP', 'CL', '重説OK日'],
+          }}
           rows={rows}
           total={rows.length}
           page={1}

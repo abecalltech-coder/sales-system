@@ -1311,6 +1311,7 @@ model CbCase {
   cbAmount     Int?      // CB金額(円)
   status       String?   // MC待ち / MC済み / 情報回収中 / 申請済み
   memo         String    @default("") // 備考(金額内訳など自由記述)
+  sourceKey    String?   @unique // ET実績から自動作成した案件の元(et:<EtEntry.id>:<列の種類>)。人が作った案件は null
   version      Int       @default(1)
   createdBy    String?
   updatedBy    String?

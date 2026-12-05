@@ -12,7 +12,7 @@ export function EtImportModal({ initialMonth, onClose, onImported }: { initialMo
   const [month, setMonth] = useState(initialMonth);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ read: number; created: number; updated: number; skipped: number; ignored: string[] } | null>(null);
+  const [result, setResult] = useState<{ read: number; created: number; updated: number; skipped: number; ignored: string[]; cbCases: number } | null>(null);
 
   const submit = async () => {
     setError(null);
@@ -36,7 +36,7 @@ export function EtImportModal({ initialMonth, onClose, onImported }: { initialMo
     if (rows.length === 0) return setError('取り込めるデータ行がありませんでした');
     setBusy(true);
     try {
-      const res = await api.post<{ created: number; updated: number; skipped: number }>('/et-entries/import', { periodMonth: month, rows });
+      const res = await api.post<{ created: number; updated: number; skipped: number; cbCases: number }>('/et-entries/import', { periodMonth: month, rows });
       setResult({ read: rows.length, ...res, ignored });
       setText('');
       onImported();
@@ -66,7 +66,7 @@ export function EtImportModal({ initialMonth, onClose, onImported }: { initialMo
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {result && (
             <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
-              貼り付けた{result.read}行から、{result.created}件を追加、{result.updated}件を更新しました。
+              貼り付けた{result.read}行から、{result.created}件を追加、{result.updated}件を更新しました。{result.cbCases > 0 && `CB管理に${result.cbCases}件の案件を作成・更新しました。`}
               {result.ignored.length > 0 && (
                 <>
                   <br />
