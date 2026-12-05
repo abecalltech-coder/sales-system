@@ -14,6 +14,9 @@ import { useBatchedRowSave } from '../../lib/useBatchedRowSave';
 import { useManualSort } from '../../hooks/useManualSort';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { usePeriodMonth, formatPeriodMonth } from '../../lib/usePeriodMonth';
+import { useDealFields, useUserOptions } from '../../hooks/useApi';
+import { BulkImportDealsModal } from '../deals/BulkImportDealsModal';
+import { EtSummary } from './EtSummary';
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 const inlineInputStyle = { border: 'none', background: 'transparent', font: 'inherit', color: 'inherit', width: '100%', padding: 0 } as const;
@@ -31,6 +34,9 @@ export function ContractsListPage() {
   const pageSize = 20000;
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const { data: dealFields } = useDealFields();
+  const { data: dealUserOptions } = useUserOptions();
   const manualSort = useManualSort('contracts', '/contracts/reorder', 'contracts');
 
   const { data, isLoading } = useContracts({
@@ -277,10 +283,17 @@ export function ContractsListPage() {
             <h1 className="page-title">ET実績</h1>
             <MonthSwitcher />
           </div>
-          <a href="/api/contracts/export" style={{ fontSize: 13 }}>
-            CSV出力
-          </a>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button onClick={() => setBulkOpen(true)} style={{ fontSize: 13 }}>
+              一括投入
+            </button>
+            <a href="/api/contracts/export" style={{ fontSize: 13 }}>
+              CSV出力
+            </a>
+          </div>
         </div>
+
+        <EtSummary />
 
 
         {error && <p style={{ color: 'var(--color-danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
@@ -354,6 +367,17 @@ export function ContractsListPage() {
           ]}
         />
       </div>
+      {bulkOpen && (
+        <BulkImportDealsModal
+          fields={dealFields ?? []}
+          userOptions={dealUserOptions ?? []}
+          onClose={() => setBulkOpen(false)}
+          onImported={() => {
+            queryClient.invalidateQueries({ queryKey: ['deals'] });
+            queryClient.invalidateQueries({ queryKey: ['deal-fields'] });
+          }}
+        />
+      )}
     </AppLayout>
   );
 }

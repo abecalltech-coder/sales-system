@@ -28,7 +28,7 @@ function supplyFee(raw: string): string | null {
 }
 
 /** 地点番号・HC番号のセルを番号ごとに分ける(1つのセルに改行・カンマ・空白区切りで複数入っていてもよい。「-」は数えない) */
-function splitNumbers(raw: string): string[] {
+export function splitNumbers(raw: string): string[] {
   return raw.split(/[\s,、，;；/／・]+/).filter((t) => t && !/^[-－ー―]+$/.test(t));
 }
 const HC_SRC = 'HC番号';
