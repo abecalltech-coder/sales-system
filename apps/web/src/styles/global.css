@@ -591,15 +591,16 @@ main button {
 }
 /* 全ての表の行の高さをET実績にそろえる(要望): セル内の入力欄・プルダウンの余白を詰め、文字だけの行と同じ高さにする */
 .data-table tbody td {
-  line-height: 1.4;
+  line-height: 1.2;
 }
 .data-table tbody td input:not([type='checkbox']),
 .data-table tbody td select,
 .data-table tbody td .inline-select {
   padding-top: 0;
   padding-bottom: 0;
-  line-height: 1.4;
+  line-height: 1.2;
   height: auto;
+  min-height: 0;
 }
 /* 一覧の行はマスタの塗りつぶし色・文字色で塗るため、セル内の入力欄は行の文字色を継承する(要望) */
 .data-table tbody td input:not([type='checkbox']),

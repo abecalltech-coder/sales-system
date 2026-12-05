@@ -349,7 +349,7 @@ export function AppointerSheet({
       onPageChange={() => undefined}
       getRowId={(r) => r.id}
       rowStyle={rowStyle}
-      fontSize={8}
+      fontSize={9}
       pageScroll
       hideRowNumbers
     />
