@@ -626,7 +626,7 @@ export class AppointmentsService {
       const meetingStartAt = dto.meetingStartAt ? new Date(dto.meetingStartAt) : undefined;
       const createdAt = dto.createdAt ? new Date(dto.createdAt) : undefined;
 
-      const createdAppt = await this.prisma.appointment.create({
+      await this.prisma.appointment.create({
         data: {
           caseNumber,
           customerId,
@@ -672,13 +672,6 @@ export class AppointmentsService {
           updatedBy: actorUserId,
         },
       });
-      // 進捗がETで入ってきた行はET管理(ET実績)にも反映する(要望。update()と同じ自動処理・重複しない)
-      if (dto.progressStatusId) {
-        const prog = await this.prisma.statusMaster.findUnique({ where: { id: dto.progressStatusId } });
-        if (prog?.internalCode === 'PROG_ET') {
-          await this.contracts.createFromAppointmentAutomation(createdAppt.id, actorUserId).catch(() => undefined);
-        }
-      }
       count += 1;
     }
     return { ok: true, count };
@@ -812,13 +805,7 @@ export class AppointmentsService {
       },
     );
 
-    // 進捗がET(PROG_ET)に変わった場合、ET管理へ自動移行(セクション追加要望)
-    if (dto.progressStatusId && dto.progressStatusId !== existing.progressStatusId) {
-      const internalCode = await this.statusResolver.internalCodeOf(dto.progressStatusId);
-      if (internalCode === 'PROG_ET') {
-        await this.contracts.createFromAppointmentAutomation(id, userId);
-      }
-    }
+    // ET実績はET実績側の一括投入で入れるため、進捗がETになってもET管理へは自動で移さない(要望)
 
     return updated;
   }

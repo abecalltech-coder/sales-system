@@ -118,7 +118,7 @@ const STORY_DATE = '\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])';
 const STORY_CELL_RE = new RegExp(
   `^((d:${STORY_DATE}|w:[0-5]|m):(${STORY_METRICS.join('|')})` +
     // サマリーの部署ストーリー(日曜始まりの表): sd=日別の数字(今日より先は予定)、sg=灰色の日(1=灰色/0=稼働日)、st=月のあるべき姿の目標
-    `|sd:${STORY_DATE}:(${STORY_METRICS.join('|')})|sg:${STORY_DATE}|st:(${STORY_METRICS.join('|')}))$`,
+    `|sd:${STORY_DATE}:(${STORY_METRICS.join('|')})|sg:${STORY_DATE}|st:(${STORY_METRICS.join('|')})|eb)$`, // eb=ET実績の集計表の予算(部署・月ごとの手打ち)
 );
 
 class GetStoryQuery {
