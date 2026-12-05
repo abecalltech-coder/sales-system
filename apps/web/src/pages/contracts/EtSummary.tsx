@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
-import { useDeals, useDealFields, usePersonalStatsUsers, PersonalStatsDepartment } from '../../hooks/useApi';
+import { usePersonalStatsUsers, PersonalStatsDepartment } from '../../hooks/useApi';
 import { usePeriodMonth } from '../../lib/usePeriodMonth';
-import { splitNumbers } from '../deals/BulkImportDealsModal';
+import { useEtEntries } from './ContractsListPage';
 import { SEAT_HOURS, todayKeyJst } from '../personal-stats/apStats';
 
 /** 固定の3部署(名前は表記ゆれがあるため、会社と東/西で見分ける) */
@@ -34,8 +34,7 @@ interface StoryData {
 export function EtSummary() {
   const [periodMonth] = usePeriodMonth();
   const queryClient = useQueryClient();
-  const { data: dealsData } = useDeals({ page: 1, pageSize: 20000 });
-  const { data: fields } = useDealFields();
+  const { data: etData } = useEtEntries(periodMonth);
   const { data: users = [] } = usePersonalStatsUsers();
 
   // 固定3部署 → 組織の部署ID(同じ表示名の部署が複数あれば全部)
@@ -81,30 +80,20 @@ export function EtSummary() {
   };
 
   const lines = useMemo(() => {
-    const dept = fields?.find((f) => f.fieldKey === 'department');
-    const groupOfLabel = (v: unknown) => {
-      const name = norm(dept?.options.find((o) => o.id === v)?.label ?? v);
-      return GROUPS.findIndex((g) => g.test(name));
-    };
+    const groupOf = (v: unknown) => GROUPS.findIndex((g) => g.test(norm(v)));
     const sets = GROUPS.map(() => ({ et: new Set<string>(), ok: new Set<string>() }));
-    for (const d of dealsData?.items ?? []) {
-      // 開いている月のシートの案件だけ数える(月の設定が無い案件は数えない)
-      if (d.periodMonth !== periodMonth) continue;
-      const gi = groupOfLabel(d.values.department);
+    // 1行=1地点。進捗が「ET」ならET、「ET」か「成約」なら重説OK。同じ地点番号は1件、地点番号が無い行は行ごとに1件
+    for (const r of etData?.items ?? []) {
+      const gi = groupOf(r.values['部署']);
       if (gi < 0) continue;
-      const nums = splitNumbers(String(d.values.point_number ?? ''));
-      const cnt = Math.max(1, Number(d.values.point_count) || 0);
-      // 地点数は必ず入っている前提。地点番号が無い案件は、地点数ぶんの別の地点として数える
-      const points = nums.length > 0 ? nums.map((n) => `p:${n}`) : Array.from({ length: cnt }, (_, i) => `d:${d.id}:${i}`);
-      // U列(ステータス)の値で数える: ET=「ET」、重説OK=ET+「成約」
-      const statusField = fields?.find((f) => f.fieldKey === 'status');
-      const status = norm(statusField?.options.find((o) => o.id === d.values.status)?.label ?? d.values.status);
+      const status = norm(r.values['進捗']);
       const isEt = status === 'ET';
       const isOk = isEt || status.includes('成約');
-      for (const p of points) {
-        if (isEt) sets[gi].et.add(p);
-        if (isOk) sets[gi].ok.add(p);
-      }
+      if (!isOk) continue;
+      const point = norm(r.values['地点番号']);
+      const id = point ? `p:${point}` : `r:${r.id}`;
+      if (isEt) sets[gi].et.add(id);
+      sets[gi].ok.add(id);
     }
     const today = todayKeyJst();
     const rows = GROUPS.map((g, i) => {
@@ -136,7 +125,7 @@ export function EtSummary() {
       { label: '直販ALL', ids: [] as string[], budget: anyBudget ? sum((r) => r.budget ?? 0) : null, et: allEt.size, ok: allOk.size, seats: sum((r) => r.seats), workdays: Math.max(0, ...rows.map((r) => r.workdays)) },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dealsData, fields, periodMonth, deptIds, storyQ.map((q) => q.dataUpdatedAt).join(), deptQ.map((q) => q.dataUpdatedAt).join()]);
+  }, [etData, periodMonth, deptIds, storyQ.map((q) => q.dataUpdatedAt).join(), deptQ.map((q) => q.dataUpdatedAt).join()]);
 
   const cell = { padding: '2px 12px', border: '1px solid var(--color-border)' } as const;
   const pct = (n: number, budget: number | null) => (budget && budget > 0 ? `${((n / budget) * 100).toFixed(1)}%` : '');
@@ -183,7 +172,7 @@ export function EtSummary() {
           })}
         </tbody>
       </table>
-      <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '4px 0 0' }}>案件管理のデータを地点番号ごとに数えています(同じ店舗名でも地点番号が違えば別)。予算は手打ちです。</p>
+      <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '4px 0 0' }}>下の表(ET実績)を地点番号ごとに数えています(同じ店舗名でも地点番号が違えば別)。予算は手打ちです。</p>
     </div>
   );
 }

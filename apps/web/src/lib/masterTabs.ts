@@ -56,6 +56,10 @@ export const MASTER_TAB_GROUPS: { title: string; categories: CategoryDef[] }[] =
     ],
   },
   {
+    title: 'ET実績',
+    categories: [{ value: 'ET_PROGRESS', label: '進捗(ET・成約など。色で行を塗り分け)' }],
+  },
+  {
     title: 'エントリー管理',
     categories: [{ value: 'MATCHING', label: 'マッチング状況' }],
   },

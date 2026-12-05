@@ -1381,3 +1381,21 @@ model NoteImage {
 
   @@index([ownerType, ownerId])
 }
+
+// ET実績(要望): 貼り付けた表の1行=1地点。列はコードの ET_COLUMNS(web)と同じ見出し名をキーに values へ持つ。
+// 月ごとのシート(periodMonth)。一括投入は地点番号が同じ行を更新する。
+model EtEntry {
+  id          String    @id @default(uuid())
+  periodMonth String
+  values      Json      @default("{}") // { "<見出し名>": string }
+  manualOrder Int       @default(0)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdBy   String?
+  updatedBy   String?
+  deletedAt   DateTime?
+
+  @@index([periodMonth])
+  @@index([deletedAt])
+}
