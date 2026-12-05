@@ -59,6 +59,8 @@ export function InlineText({
   const anchorRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isCoarsePointer = useIsCoarsePointer();
+  // 長文(expand)と携帯は、セルの上ではなく画面下(キーボードの上)に固定した入力欄で編集する(要望: 画面いっぱいの枠が見づらい)
+  const docked = !!expand || isCoarsePointer;
 
   useEffect(() => setDraft(value ?? ''), [value]);
 
@@ -71,7 +73,7 @@ export function InlineText({
   };
 
   useLayoutEffect(() => {
-    if (!focused || !expand) return;
+    if (!focused || !docked) return;
     updateRect();
     const on = () => updateRect();
     window.addEventListener('scroll', on, true);
@@ -86,15 +88,15 @@ export function InlineText({
       window.visualViewport?.removeEventListener('scroll', on);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focused, expand]);
+  }, [focused, docked]);
 
   // rect 確定後に textarea 高さを内容に合わせる(初回は rect=null で空振りするため rect も依存に入れる)
   useLayoutEffect(() => {
     const el = textareaRef.current;
-    if (!focused || !expand || !el) return;
+    if (!focused || !docked || !el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 140), Math.round(viewport.height * 0.6))}px`;
-  }, [focused, expand, draft, rect, viewport.height]);
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 64), Math.round(viewport.height * 0.35))}px`;
+  }, [focused, docked, draft, rect, viewport.height]);
 
   const commit = () => {
     setFocused(false);
@@ -142,7 +144,7 @@ export function InlineText({
       }}
     >
       {previewText || (placeholder && <span style={{ color: 'var(--color-text-faint)' }}>{placeholder}</span>)}
-      {focused && !expand && (
+      {focused && !docked && (
         <textarea
           autoFocus
           value={draft}
@@ -174,20 +176,22 @@ export function InlineText({
           }}
         />
       )}
-      {focused && expand && rect && (
-        // セルの位置を起点に、可視範囲(ソフトキーボードで隠れる分を除く)へ確実に収まるよう
-        // textareaと確定ボタンを1つの固定位置コンテナにまとめる(要望: 入力欄全体がキーボード上に収まるように)。
+      {focused && docked && rect && (
+        // 画面の下端(ソフトキーボードの真上)に固定。スクロールしても動かない(要望)
         <div
           style={{
             position: 'fixed',
-            top: Math.min(rect.top, Math.max(viewport.top + 8, visibleBottom - 240)),
-            left: Math.min(rect.left, window.innerWidth - Math.max(rect.width, 380) - 12),
-            width: Math.max(rect.width, 380),
-            maxHeight: Math.max(160, Math.round(viewport.height * 0.7)),
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
+            left: 0,
+            right: 0,
+            bottom: Math.max(0, window.innerHeight - (viewport.top + viewport.height)),
             zIndex: 1000,
+            display: 'flex',
+            gap: 6,
+            alignItems: 'flex-end',
+            padding: '6px 8px',
+            background: 'var(--color-surface)',
+            borderTop: '1px solid var(--color-primary)',
+            boxShadow: '0 -2px 8px rgba(23, 28, 38, 0.18)',
           }}
         >
           <textarea
@@ -196,42 +200,38 @@ export function InlineText({
             value={draft}
             disabled={disabled}
             placeholder={placeholder}
-            rows={1}
+            rows={2}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commit}
             onKeyDown={onTextareaKeyDown}
             style={{
               flex: 1,
-              minHeight: 140,
+              minHeight: 64,
               overflowY: 'auto',
               resize: 'none',
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',
               font: 'inherit',
-              fontSize: 12,
-              color: 'var(--color-text)',
-              lineHeight: 1.55,
+              fontSize: 13,
+              color: '#000',
+              lineHeight: 1.5,
               padding: '4px 8px',
               background: 'var(--color-surface)',
-              border: '1px solid var(--color-primary)',
+              border: '1px solid var(--color-border-strong)',
               borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--shadow-lg)',
             }}
           />
-          {isCoarsePointer && (
-            <button
-              type="button"
-              // pointerDownの時点でpreventDefaultし、ボタン押下でtextareaのフォーカスが外れない
-              // (=onBlurで先にcommitされてボタンが消える)ようにしてからonClickでcommitする
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={commit}
-              className="btn-primary"
-              style={{ fontSize: 12, padding: '7px 14px', flexShrink: 0, boxShadow: 'var(--shadow-md)' }}
-            >
-              確定
-            </button>
-          )}
+          <button
+            type="button"
+            // pointerDownでpreventDefaultし、ボタン押下でtextareaのフォーカスが外れない(=先にcommitされない)ようにする
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={commit}
+            className="btn-primary"
+            style={{ fontSize: 12, padding: '7px 14px', flexShrink: 0 }}
+          >
+            確定
+          </button>
         </div>
       )}
     </div>

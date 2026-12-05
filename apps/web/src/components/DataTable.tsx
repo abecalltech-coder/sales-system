@@ -285,7 +285,7 @@ function RowInner<T>({
           const isFocusCell = focusRow === i && focusCol === colIdx;
           const frozen = freezeFirstColumn && colIdx === 0;
           const cellStyle = styleOf?.(rowId, col.key);
-          const cellColor = cellStyle?.textColor;
+          const cellColor = undefined; // 文字色は黒固定(要望: 見出し以外は自由に変えられない)
           // 複数選択時は範囲の外周のみ線を引き、セル同士の内側の罫線は出さない(要望)
           const edgeBounds = selected ? selBounds : null;
           const selEdgeShadow = edgeBounds
@@ -1587,42 +1587,6 @@ function DataTableGrid<T>({
                 太字 / 太字を解除
                 <span style={{ marginLeft: 'auto', color: 'var(--color-text-faint)', fontSize: 11 }}>Ctrl+B</span>
               </button>
-              <div style={{ padding: '4px 10px 2px', fontSize: 11, color: 'var(--color-text-muted)', fontWeight: 600 }}>文字色</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 22px)', gap: 4, padding: '2px 10px 6px' }}>
-                {TEXT_COLOR_PALETTE.map((c) => (
-                  <button
-                    key={c}
-                    title={c}
-                    onClick={() => applyTextColor(c)}
-                    style={{
-                      width: 22,
-                      height: 22,
-                      padding: 0,
-                      borderRadius: 4,
-                      border: '1px solid var(--color-border-strong)',
-                      background: c,
-                      cursor: 'pointer',
-                    }}
-                  />
-                ))}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px 4px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
-                  <input
-                    type="color"
-                    defaultValue="#000000"
-                    // ネイティブのカラーピッカーを閉じた時点(change)で1回だけ適用する
-                    ref={(el) => {
-                      if (el) el.onchange = () => applyTextColor(el.value);
-                    }}
-                    style={{ width: 22, height: 22, padding: 0 }}
-                  />
-                  その他の色
-                </label>
-                <button onClick={() => applyTextColor(null)} style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 6px' }}>
-                  文字色を解除
-                </button>
-              </div>
               <div style={{ borderTop: '1px solid var(--color-border)', margin: '4px 0' }} />
             </>
           )}

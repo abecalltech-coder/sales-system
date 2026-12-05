@@ -65,10 +65,10 @@ const NAV_GENRES: NavGenre[] = [
 
 /** 一番上に固定するタスク(要望: スマホは今の通知タブの場所) */
 const TASKS_NAV: NavItem = { to: '/tasks', label: 'タスク', icon: 'task' };
-/** ジャンルに入れず独立して並べるタブ(要望: チャット・メモ・稼働ルール) */
+/** ジャンルに入れず独立して並べるタブ(要望: チャット・ノート・稼働ルール) */
 const STANDALONE_NAV: NavItem[] = [
   { to: '/chat', label: 'チャット', icon: 'chat' },
-  { to: '/memos', label: 'メモ', icon: 'memo' },
+  { to: '/memos', label: 'ノート', icon: 'memo' },
   { to: '/work-rules', label: '稼働ルール', icon: 'book' },
 ];
 
@@ -233,7 +233,7 @@ function PhoneGenreButton({ title, icon, active, open, onClick }: { title: strin
 }
 
 /**
- * 携帯の下メニュー(要望): ジャンル(営業 / 顧客管理 / 数値管理)とチャット・メモ・稼働ルールを横に並べ、
+ * 携帯の下メニュー(要望): ジャンル(営業 / 顧客管理 / 数値管理)とチャット・ノート・稼働ルールを横に並べ、
  * 右端に「タスク」を固定(今の通知タブの場所。通知の設定は上のアイコンから)。
  * ジャンルを押すと中のタブが下からシートで出る。管理者は右端の「設定」から管理のタブを開く。
  */

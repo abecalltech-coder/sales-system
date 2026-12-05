@@ -589,6 +589,14 @@ main button {
 .data-table tbody td .inline-select {
   font-size: inherit;
 }
+/* 表の中の文字色は黒固定(要望。見出しだけ別の色) */
+.data-table tbody td,
+.data-table tbody td input:not([type='checkbox']),
+.data-table tbody td textarea,
+.data-table tbody td select,
+.data-table tbody td .inline-select {
+  color: #000 !important;
+}
 /* 全ての表の行の高さをET実績にそろえる(要望): セル内の入力欄・プルダウンの余白を詰め、文字だけの行と同じ高さにする */
 .data-table tbody td {
   line-height: 1.2;

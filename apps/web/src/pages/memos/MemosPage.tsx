@@ -31,12 +31,12 @@ export function MemosPage() {
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () => api.post<Memo>('/memos', { title: '無題のメモ', body: '' }),
+    mutationFn: () => api.post<Memo>('/memos', { title: '無題のノート', body: '' }),
     onSuccess: (m) => {
       queryClient.setQueryData<Memo[]>(['memos'], (cur) => [m, ...(cur ?? [])]);
       setSelectedId(m.id);
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'メモを作成できませんでした'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'ノートを作成できませんでした'),
   });
 
   const list = (memos ?? []).filter((m) => !q || m.title.includes(q) || m.body.includes(q));
@@ -55,7 +55,7 @@ export function MemosPage() {
       <div style={{ display: 'flex', height: isPhone ? 'calc(var(--viewport-height, 100vh) - 36px - 64px)' : 'calc(var(--viewport-height, 100vh) - 36px)', minHeight: 0 }}>
         {showList && (
           <section
-            aria-label="メモ一覧"
+            aria-label="ノート一覧"
             style={{
               width: isPhone ? '100%' : 280,
               flexShrink: 0,
@@ -68,9 +68,9 @@ export function MemosPage() {
           >
             <div style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6, borderBottom: '1px solid var(--color-border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <h1 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>メモ</h1>
+                <h1 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>ノート</h1>
                 <button type="button" className="btn-primary" disabled={create.isPending} onClick={() => create.mutate()} style={{ fontSize: 12, padding: '4px 12px', borderRadius: 16 }}>
-                  ＋ 新しいメモ
+                  ＋ 新しいノート
                 </button>
               </div>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名・本文で検索" style={{ height: 30, fontSize: 13 }} />
@@ -79,7 +79,7 @@ export function MemosPage() {
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {isLoading && <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>読み込み中...</p>}
               {!isLoading && list.length === 0 && (
-                <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>{memos?.length ? '該当するメモはありません' : 'まだメモがありません。「＋ 新しいメモ」から作れます。'}</p>
+                <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>{memos?.length ? '該当するノートはありません' : 'まだノートがありません。「＋ 新しいノート」から作れます。'}</p>
               )}
               {list.map((m) => (
                 <button
@@ -122,7 +122,7 @@ export function MemosPage() {
           (selected ? (
             <MemoEditor key={selected.id} memo={selected} showBack={isPhone} onBack={() => setSelectedId(null)} onDeleted={() => setSelectedId(null)} />
           ) : (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-faint)', fontSize: 13 }}>メモを選ぶか、新しく作ってください</div>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-faint)', fontSize: 13 }}>ノートを選ぶか、新しく作ってください</div>
           ))}
       </div>
     </AppLayout>
@@ -203,7 +203,7 @@ function MemoEditor({ memo, showBack, onBack, onDeleted }: { memo: Memo; showBac
 
   return (
     <section
-      aria-label="メモの内容"
+      aria-label="ノートの内容"
       {...drop.handlers}
       style={{
         flex: 1,
