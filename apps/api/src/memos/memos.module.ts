@@ -15,6 +15,7 @@ class SaveMemoDto {
 
 class SaveFolderDto {
   @IsString() @MaxLength(100) name!: string;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsString() parentId?: string | null;
 }
 
 /** ノートに貼るファイル(要望: エクセル・PDFなども)。中身は base64 で受け取る */
@@ -59,8 +60,9 @@ class MemosService {
     return this.prisma.memoFolder.findMany({ where: { userId, deletedAt: null }, orderBy: { createdAt: 'asc' } });
   }
 
-  createFolder(userId: string, name: string) {
-    return this.prisma.memoFolder.create({ data: { userId, name: name.trim() || '新しいフォルダ' } });
+  async createFolder(userId: string, name: string, parentId?: string | null) {
+    if (parentId) await this.ownFolder(parentId, userId);
+    return this.prisma.memoFolder.create({ data: { userId, name: name.trim() || '新しいフォルダ', parentId: parentId ?? null } });
   }
 
   private async ownFolder(id: string, userId: string) {
@@ -74,10 +76,11 @@ class MemosService {
     return this.prisma.memoFolder.update({ where: { id }, data: { name: name.trim() || '新しいフォルダ' } });
   }
 
-  /** フォルダを消しても中のノートは消さず、フォルダに入っていない状態に戻す */
+  /** フォルダを消しても中のノート・フォルダは消さず、ひとつ上のフォルダ(無ければ一番上)へ移す */
   async removeFolder(id: string, userId: string) {
-    await this.ownFolder(id, userId);
-    await this.prisma.memo.updateMany({ where: { userId, folderId: id }, data: { folderId: null } });
+    const folder = await this.ownFolder(id, userId);
+    await this.prisma.memo.updateMany({ where: { userId, folderId: id }, data: { folderId: folder.parentId } });
+    await this.prisma.memoFolder.updateMany({ where: { userId, parentId: id, deletedAt: null }, data: { parentId: folder.parentId } });
     await this.prisma.memoFolder.update({ where: { id }, data: { deletedAt: new Date() } });
     return { ok: true };
   }
@@ -157,7 +160,7 @@ class MemosController {
 
   @Post('folders')
   createFolder(@Body() dto: SaveFolderDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.memos.createFolder(user.id, dto.name);
+    return this.memos.createFolder(user.id, dto.name, dto.parentId);
   }
 
   @Patch('folders/:id')

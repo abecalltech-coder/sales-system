@@ -30,6 +30,18 @@ interface NoteFileItem {
 interface Folder {
   id: string;
   name: string;
+  parentId: string | null;
+}
+
+/** フォルダの場所(親 > 子)。PCのフォルダと同じ見え方 */
+function folderPath(folders: Folder[], id: string | null): Folder[] {
+  const out: Folder[] = [];
+  let cur = id ? folders.find((f) => f.id === id) : undefined;
+  while (cur && out.length < 20) {
+    out.unshift(cur);
+    cur = cur.parentId ? folders.find((f) => f.id === cur!.parentId) : undefined;
+  }
+  return out;
 }
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
@@ -56,13 +68,13 @@ export function MemosPage() {
   const { data: memos, isLoading } = useQuery({ queryKey: ['memos'], queryFn: () => api.get<Memo[]>('/memos') });
   const { data: folders } = useQuery({ queryKey: ['memo-folders'], queryFn: () => api.get<Folder[]>('/memos/folders') });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // 'all'=すべて / 'none'=フォルダに入れていないもの / フォルダID
-  const [folderFilter, setFolderFilter] = useState<string>('all');
+  // いま開いているフォルダ(null=一番上)。はじめはフォルダ表示(要望)
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () => api.post<Memo>('/memos', { title: '無題のノート', body: '', folderId: folderFilter !== 'all' && folderFilter !== 'none' ? folderFilter : null }),
+    mutationFn: () => api.post<Memo>('/memos', { title: '無題のノート', body: '', folderId: currentId }),
     onSuccess: (m) => {
       queryClient.setQueryData<Memo[]>(['memos'], (cur) => [{ ...m, imageIds: [], files: [] }, ...(cur ?? [])]);
       setSelectedId(m.id);
@@ -70,18 +82,21 @@ export function MemosPage() {
     onError: (err) => setError(err instanceof ApiError ? err.message : 'ノートを作成できませんでした'),
   });
 
-  const list = (memos ?? []).filter(
-    (m) =>
-      (folderFilter === 'all' || (folderFilter === 'none' ? !m.folderId : m.folderId === folderFilter)) && (!q || m.title.includes(q) || m.body.includes(q)),
-  );
-  const currentFolder = folders?.find((f) => f.id === folderFilter) ?? null;
+  const selected = memos?.find((m) => m.id === selectedId) ?? null;
+  const allFolders = folders ?? [];
+  const searching = q.trim() !== '';
+  // 検索中はフォルダを問わず該当するノートを一覧にする。それ以外は、いま開いているフォルダの中身だけ
+  const list = (memos ?? []).filter((m) => (searching ? m.title.includes(q) || m.body.includes(q) : (m.folderId ?? null) === currentId));
+  const subFolders = searching ? [] : allFolders.filter((f) => (f.parentId ?? null) === currentId);
+  const currentFolder = allFolders.find((f) => f.id === currentId) ?? null;
+  const path = folderPath(allFolders, currentId);
+  const countIn = (fid: string) => (memos ?? []).filter((m) => m.folderId === fid).length + allFolders.filter((f) => f.parentId === fid).length;
   const addFolder = async () => {
     const name = window.prompt('フォルダの名前');
     if (!name?.trim()) return;
     try {
-      const f = await api.post<Folder>('/memos/folders', { name: name.trim() });
+      await api.post<Folder>('/memos/folders', { name: name.trim(), parentId: currentId });
       await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
-      setFolderFilter(f.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'フォルダを作成できませんでした');
     }
@@ -94,17 +109,17 @@ export function MemosPage() {
     await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
   };
   const removeFolder = async () => {
-    if (!currentFolder || !window.confirm(`フォルダ「${currentFolder.name}」を削除しますか？(中のノートは消えず、フォルダに入っていない状態に戻ります)`)) return;
+    if (!currentFolder || !window.confirm(`フォルダ「${currentFolder.name}」を削除しますか？(中のノート・フォルダは消えず、ひとつ上に移ります)`)) return;
     await api.delete(`/memos/folders/${currentFolder.id}`);
-    setFolderFilter('all');
+    setCurrentId(currentFolder.parentId);
     await queryClient.invalidateQueries({ queryKey: ['memo-folders'] });
     await queryClient.invalidateQueries({ queryKey: ['memos'] });
   };
-  const selected = memos?.find((m) => m.id === selectedId) ?? null;
 
   // PCは最初のメモを開いておく
   useEffect(() => {
-    if (!isPhone && !selectedId && memos && memos.length > 0) setSelectedId(memos[0].id);
+    if (!isPhone && !selectedId && list.length > 0) setSelectedId(list[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPhone, selectedId, memos]);
 
   const showList = !isPhone || !selected;
@@ -133,39 +148,54 @@ export function MemosPage() {
                   ＋ 新しいノート
                 </button>
               </div>
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                {[{ id: 'all', name: 'すべて' }, { id: 'none', name: 'フォルダなし' }, ...(folders ?? [])].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFolderFilter(f.id)}
-                    className={folderFilter === f.id ? 'btn-primary' : undefined}
-                    style={{ fontSize: 11, padding: '2px 9px', borderRadius: 12 }}
-                  >
-                    {f.id === 'all' || f.id === 'none' ? f.name : `📁 ${f.name}`}
-                  </button>
+              {/* PCのフォルダと同じ: 「ノート > フォルダ > …」の場所表示。押すとその階層へ戻る */}
+              <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
+                <button type="button" onClick={() => setCurrentId(null)} style={{ fontSize: 12, padding: '1px 6px', border: 'none', boxShadow: 'none', background: 'transparent', fontWeight: currentId ? 400 : 900 }}>
+                  📁 ノート
+                </button>
+                {path.map((f, i) => (
+                  <span key={f.id} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--color-text-faint)' }}>›</span>
+                    <button type="button" onClick={() => setCurrentId(f.id)} style={{ fontSize: 12, padding: '1px 6px', border: 'none', boxShadow: 'none', background: 'transparent', fontWeight: i === path.length - 1 ? 900 : 400 }}>
+                      {f.name}
+                    </button>
+                  </span>
                 ))}
-                <button type="button" onClick={() => void addFolder()} style={{ fontSize: 11, padding: '2px 9px', borderRadius: 12 }}>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" onClick={() => void addFolder()} style={{ fontSize: 11, padding: '2px 9px' }}>
                   ＋ フォルダ
                 </button>
+                {currentFolder && (
+                  <>
+                    <button type="button" onClick={() => void renameFolder()} style={{ fontSize: 11, padding: '2px 9px' }}>
+                      名前を変更
+                    </button>
+                    <button type="button" onClick={() => void removeFolder()} style={{ fontSize: 11, padding: '2px 9px', color: 'var(--color-danger)' }}>
+                      フォルダを削除
+                    </button>
+                  </>
+                )}
               </div>
-              {currentFolder && (
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" onClick={() => void renameFolder()} style={{ fontSize: 11, padding: '2px 9px' }}>
-                    フォルダ名を変更
-                  </button>
-                  <button type="button" onClick={() => void removeFolder()} style={{ fontSize: 11, padding: '2px 9px', color: 'var(--color-danger)' }}>
-                    フォルダを削除
-                  </button>
-                </div>
-              )}
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名・本文で検索" style={{ height: 30, fontSize: 13 }} />
               {error && <p style={{ margin: 0, fontSize: 12, color: 'var(--color-danger)' }}>{error}</p>}
             </div>
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {isLoading && <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>読み込み中...</p>}
-              {!isLoading && list.length === 0 && (
-                <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>{memos?.length ? '該当するノートはありません' : 'まだノートがありません。「＋ 新しいノート」から作れます。'}</p>
+              {subFolders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setCurrentId(f.id)}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: 'none', borderBottom: '1px solid var(--color-sunken)', borderRadius: 0, boxShadow: 'none', background: 'transparent', textAlign: 'left', font: 'inherit', color: 'var(--color-text)' }}
+                >
+                  <span aria-hidden style={{ fontSize: 18 }}>📁</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</span>
+                  <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{countIn(f.id)}件</span>
+                </button>
+              ))}
+              {!isLoading && list.length === 0 && subFolders.length === 0 && (
+                <p style={{ padding: 16, fontSize: 12, color: 'var(--color-text-faint)' }}>{searching ? '該当するノートはありません' : 'このフォルダは空です。「＋ 新しいノート」「＋ フォルダ」から作れます。'}</p>
               )}
               {list.map((m) => (
                 <button
@@ -189,6 +219,7 @@ export function MemosPage() {
                   }}
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
+                    <span aria-hidden style={{ fontSize: 15 }}>📄</span>
                     {m.pinned && (
                       <span title="ピン留め" style={{ fontSize: 10, color: 'var(--color-primary)' }}>
                         ●
@@ -197,6 +228,7 @@ export function MemosPage() {
                     <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 900, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--color-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }}>
+                    {searching && m.folderId ? `📁 ${folderPath(allFolders, m.folderId).map((f) => f.name).join(' › ')}　` : ''}
                     {fmt(m.updatedAt)} {m.body.replace(/\s+/g, ' ').slice(0, 60)}
                   </span>
                 </button>
@@ -378,7 +410,7 @@ function MemoEditor({ memo, folders, showBack, onBack, onDeleted }: { memo: Memo
           <option value="">フォルダなし</option>
           {folders.map((f) => (
             <option key={f.id} value={f.id}>
-              {f.name}
+              {folderPath(folders, f.id).map((x) => x.name).join(' › ')}
             </option>
           ))}
         </select>

@@ -1406,6 +1406,7 @@ model EtEntry {
 model MemoFolder {
   id        String    @id @default(uuid())
   userId    String
+  parentId  String?   // 親フォルダ(要望: PCのフォルダと同じ入れ子)。null=一番上
   name      String
   createdAt DateTime  @default(now())
   deletedAt DateTime?
