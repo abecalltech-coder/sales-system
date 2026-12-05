@@ -582,6 +582,13 @@ main button {
   background: transparent;
 }
 
+/* 一覧表の文字はすべて10px(要望)。セル内の入力欄・プルダウンも表の文字サイズに合わせる */
+.data-table tbody td input:not([type='checkbox']),
+.data-table tbody td textarea,
+.data-table tbody td select,
+.data-table tbody td .inline-select {
+  font-size: inherit;
+}
 /* 一覧の行はマスタの塗りつぶし色・文字色で塗るため、セル内の入力欄は行の文字色を継承する(要望) */
 .data-table tbody td input:not([type='checkbox']),
 .data-table tbody td textarea,
