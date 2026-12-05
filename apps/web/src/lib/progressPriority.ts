@@ -29,13 +29,14 @@ const TOSS_GROUPS: PriorityGroup[] = [
   { codes: ['PROGRESS_NG'], names: ['NG'] },
 ];
 
-// ET → 成約 → 保留A → 保留B → 失注系(NG。種類ごとにまとめる) → リスケ → 新規 → (その他) (要望: 元シートと同じ並び)
+// ET → 成約 → 保留A → 保留B → 失注系(NG・取次不可。種類ごとにまとめる) → AP戻し → リスケ → 新規 → (その他) (要望: 元シートと同じ並び)
 const APPOINTMENT_GROUPS: PriorityGroup[] = [
   { codes: ['PROG_ET'], names: ['ET'] },
   { codes: ['PROG_CONTRACTED'], names: ['成約'] },
   { codes: ['PROG_HOLD_A'], names: ['保留A'] },
   { codes: ['PROG_HOLD_B'], names: ['保留B'] },
-  { codes: [], names: ['NG'], includes: ['NG', '失注'], subgroupByStatus: true },
+  { codes: [], names: ['NG'], includes: ['NG', '失注', '取次不可'], subgroupByStatus: true },
+  { codes: [], names: ['AP戻し'] },
   { codes: ['PROG_RESCHEDULE'], names: ['リスケ'] },
   { codes: ['PROG_NEW_VISIT'], names: ['新規', '新規訪問'], includesEmpty: true },
 ];

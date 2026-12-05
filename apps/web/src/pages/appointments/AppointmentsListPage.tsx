@@ -594,6 +594,7 @@ export function AppointmentsListPage() {
 
       {bulkImportOpen && (
         <BulkImportAppointmentsModal
+          periodMonth={periodMonth}
           preConfirmOptions={preConfirmOptions ?? []}
           preContactOptions={preContactOptions ?? []}
           closerOptions={closerOptions ?? []}

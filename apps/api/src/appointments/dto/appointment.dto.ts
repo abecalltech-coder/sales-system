@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 enum MeetingTypeDto {
@@ -151,4 +151,9 @@ export class BulkCreateAppointmentsDto {
   @ValidateNested({ each: true })
   @Type(() => CreateAppointmentBulkRowDto)
   rows!: CreateAppointmentBulkRowDto[];
+
+  /** 取り込み先の月(画面で開いている月 YYYY-MM)。シートの月に全件入れる(アポ日が前月でも前月扱いにしない) */
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  periodMonth?: string;
 }

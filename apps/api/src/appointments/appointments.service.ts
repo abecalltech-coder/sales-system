@@ -599,7 +599,7 @@ export class AppointmentsService {
    * アポ実績項目を直接指定してレコードを作る。顧客作成・採番など副作用が多く
    * $transactionにまとめづらいため、1件ずつ順に作成する(トス側のbulkCreate()と同様)。
    */
-  async bulkCreate(rows: CreateAppointmentBulkRowDto[], actorUserId: string) {
+  async bulkCreate(rows: CreateAppointmentBulkRowDto[], actorUserId: string, targetPeriodMonth?: string) {
     const meetingStatusId = await this.statusResolver.resolveId('APPOINTMENT', 'APO_CONFIRMED');
     // 進捗が空欄の行は「新規」にする(要望: 新規がアポ実績に出ない)
     const newProgressId = await this.statusResolver.resolveId('APPOINTMENT_PROGRESS', 'PROG_NEW_VISIT').catch(() => undefined);
@@ -667,7 +667,7 @@ export class AppointmentsService {
           meetingStatusId,
           idempotencyKey: randomUUID(),
           createdAt,
-          periodMonth: toPeriodMonth(createdAt ?? meetingStartAt ?? new Date()),
+          periodMonth: targetPeriodMonth ?? toPeriodMonth(createdAt ?? meetingStartAt ?? new Date()),
           createdBy: actorUserId,
           updatedBy: actorUserId,
         },

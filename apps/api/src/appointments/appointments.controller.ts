@@ -100,7 +100,7 @@ export class AppointmentsController {
   @RequirePermissions({ resource: 'appointment', action: 'create' })
   @Post('bulk-create')
   bulkCreate(@Body() dto: BulkCreateAppointmentsDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.appointmentsService.bulkCreate(dto.rows, user.id);
+    return this.appointmentsService.bulkCreate(dto.rows, user.id, dto.periodMonth);
   }
 
   @RequirePermissions({ resource: 'appointment', action: 'export' })

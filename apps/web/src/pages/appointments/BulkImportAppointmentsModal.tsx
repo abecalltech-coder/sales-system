@@ -82,9 +82,12 @@ export function BulkImportAppointmentsModal({
   consentFormTypeOptions,
   deliveryMethodOptions,
   deliveryStatusOptions,
+  periodMonth,
   onClose,
   onImported,
 }: {
+  /** 取り込み先の月(画面で開いている月)。アポ日が前月でもこの月に入れる */
+  periodMonth: string;
   preConfirmOptions: StatusMasterItem[];
   preContactOptions: StatusMasterItem[];
   closerOptions: StatusMasterItem[];
@@ -380,7 +383,7 @@ export function BulkImportAppointmentsModal({
         setCheck({ rows, shown, skipped, duplicates });
         return;
       }
-      const res = await api.post<{ count: number }>('/appointments/bulk-create', { rows });
+      const res = await api.post<{ count: number }>('/appointments/bulk-create', { rows, periodMonth });
       setSummary({ created: res.count, skipped, duplicates, addedOptions });
       setCheck(null);
       setText('');
