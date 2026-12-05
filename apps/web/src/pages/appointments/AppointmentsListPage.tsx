@@ -462,7 +462,8 @@ export function AppointmentsListPage() {
   const etSummary = useMemo(() => {
     const etId = progressOptions?.find((s) => s.internalCode === 'PROG_ET')?.id;
     const dealId = progressOptions?.find((s) => s.displayName === '成約')?.id;
-    const depts = (departmentOptions ?? []).filter((d) => ['CH東', 'CH西', 'CT東'].some((n) => d.displayName.replace(/\s/g, '').includes(n)));
+    // 部署名は「CH東」「CH 直販【東】」など表記が違っても、会社(CH/CT)と東/西で見分ける
+    const depts = (departmentOptions ?? []).filter((d) => /^(CH|CT)/i.test(d.displayName.normalize('NFKC').replace(/\s/g, '')));
     const line = (label: string, match: (r: AppointmentListItem) => boolean) => {
       const rs = rawRows.filter(match);
       return {

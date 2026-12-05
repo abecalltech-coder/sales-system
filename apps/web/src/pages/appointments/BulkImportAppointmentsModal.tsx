@@ -183,7 +183,16 @@ export function BulkImportAppointmentsModal({
         // 部署は組織管理で管理するため取込では作らない(表記ゆれだけ吸収して既存の部署に合わせる)
         if (category === 'DEPARTMENT_BRANCH') {
           const norm = (v: string) => v.normalize('NFKC').replace(/\s/g, '');
-          return opts.find((o) => norm(o.displayName) === norm(label))?.id;
+          const same = opts.find((o) => norm(o.displayName) === norm(label));
+          if (same) return same.id;
+          // 元シートの「CH 直販【東】」「CT 直販」は、マスタの「CH東」「CT東」などに合わせる(会社 CH/CT と 東/西 が同じもの)
+          const kind = (v: string) => ({ co: /^(CH|CT)/i.exec(norm(v))?.[1]?.toUpperCase(), dir: /[東西]/.exec(norm(v))?.[0] });
+          const want = kind(label);
+          if (!want.co) return undefined;
+          return opts.find((o) => {
+            const k = kind(o.displayName);
+            return k.co === want.co && (want.dir ? k.dir === want.dir : true);
+          })?.id;
         }
         // 確認画面では選択肢を作らない(取り込むときに作る)
         if (dry) return `dry:${label}`;
