@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { useDeals, useDealFields, usePersonalStatsUsers, PersonalStatsDepartment } from '../../hooks/useApi';
-import { isoToDateKey } from '../../lib/dateInput';
 import { usePeriodMonth } from '../../lib/usePeriodMonth';
 import { splitNumbers } from '../deals/BulkImportDealsModal';
 import { SEAT_HOURS, todayKeyJst } from '../personal-stats/apStats';
@@ -25,7 +24,7 @@ interface StoryData {
 /**
  * ET実績の集計表(要望)。列: 部署名/予算/ET/ET進捗/重説OK/重説OK進捗/席数/席生産/ET残件数/デジ着/日々必要件数。
  * - ET・重説OKは案件管理のデータを地点番号ごとに数える(同じ店舗名でも地点番号が違えば別。同じ地点番号は1件)
- *   ET=ET日が開いている月、重説OK=ET+成約(重説OK日が入っているもの)
+ *   ET=ステータスが「ET」、重説OK=ステータスが「ET」+「成約」(地点番号の数だけ数える。月では絞らない)
  * - 予算は部署・月ごとの手打ち(DepartmentStoryValue のセル eb)
  * - ET進捗/重説OK進捗=件数÷予算(22日稼働終わりが100%) 小数第1位
  * - 席数=部署のAPの稼働時間の月間合計÷176h(小数第1位)、席生産=ET÷席数(小数第2位)、ET残件数=予算−ET
@@ -87,7 +86,6 @@ export function EtSummary() {
       const name = norm(dept?.options.find((o) => o.id === v)?.label ?? v);
       return GROUPS.findIndex((g) => g.test(name));
     };
-    const inMonth = (v: unknown) => (typeof v === 'string' && v ? isoToDateKey(v).startsWith(periodMonth) : false);
     const sets = GROUPS.map(() => ({ et: new Set<string>(), ok: new Set<string>() }));
     for (const d of dealsData?.items ?? []) {
       const gi = groupOfLabel(d.values.department);
@@ -96,8 +94,11 @@ export function EtSummary() {
       const cnt = Math.max(1, Number(d.values.point_count) || 0);
       // 地点番号が無い案件は、地点数ぶんの別の地点として数える
       const points = nums.length > 0 ? nums.map((n) => `p:${n}`) : Array.from({ length: cnt }, (_, i) => `d:${d.id}:${i}`);
-      const isEt = inMonth(d.values.entry_date);
-      const isOk = isEt || inMonth(d.values.contract_date);
+      // U列(ステータス)の値で数える: ET=「ET」、重説OK=ET+「成約」
+      const statusField = fields?.find((f) => f.fieldKey === 'status');
+      const status = norm(statusField?.options.find((o) => o.id === d.values.status)?.label ?? d.values.status);
+      const isEt = status === 'ET';
+      const isOk = isEt || status.includes('成約');
       for (const p of points) {
         if (isEt) sets[gi].et.add(p);
         if (isOk) sets[gi].ok.add(p);
