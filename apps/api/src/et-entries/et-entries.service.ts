@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { DealSyncService } from '../deals/deal-sync.service';
 
 const POINT_KEY = '地点番号';
 
@@ -45,6 +46,7 @@ export class EtEntriesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    private readonly dealSync: DealSyncService,
   ) {}
 
   async list(periodMonth: string) {
@@ -167,6 +169,8 @@ export class EtEntriesService {
     }
     this.realtime.emitToAll('et-entries.updated', { periodMonth });
     const cbCases = await this.syncCbCases(touchedRows, userId);
+    // 案件管理へも自動反映(要望)
+    this.dealSync.request(periodMonth);
     return { created, updated, skipped, cbCases };
   }
 
@@ -185,12 +189,15 @@ export class EtEntriesService {
     if (r.count === 0) throw new ConflictException('他の人が先に更新しました。読み込み直してください');
     this.realtime.emitToAll('et-entries.updated', { periodMonth: existing.periodMonth });
     await this.syncCbCases([{ id, periodMonth: existing.periodMonth, values }], userId);
+    this.dealSync.request(existing.periodMonth);
     return this.prisma.etEntry.findUnique({ where: { id } });
   }
 
   async bulkDelete(ids: string[]) {
+    const rows = await this.prisma.etEntry.findMany({ where: { id: { in: ids } }, select: { periodMonth: true } });
     const r = await this.prisma.etEntry.updateMany({ where: { id: { in: ids }, deletedAt: null }, data: { deletedAt: new Date() } });
     this.realtime.emitToAll('et-entries.updated', {});
+    for (const m of new Set(rows.map((x) => x.periodMonth))) this.dealSync.request(m);
     return { ok: true, count: r.count };
   }
 }

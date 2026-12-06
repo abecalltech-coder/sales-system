@@ -8,6 +8,7 @@ import { StatusResolverService } from '../common/services/status-resolver.servic
 import { CaseHistoryService } from '../common/services/case-history.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { DealSyncService } from '../deals/deal-sync.service';
 import { SystemSettingsService } from '../system-settings/system-settings.module';
 import { GoogleCalendarService } from '../integrations/google-calendar/google-calendar.service';
 import { toDateOrUndefined } from '../common/utils/date.util';
@@ -37,6 +38,7 @@ export class AppointmentsService {
     private readonly realtime: RealtimeService,
     private readonly systemSettings: SystemSettingsService,
     private readonly googleCalendar: GoogleCalendarService,
+    private readonly dealSync: DealSyncService,
   ) {}
 
   async list(params: {
@@ -674,6 +676,7 @@ export class AppointmentsService {
       });
       count += 1;
     }
+    this.dealSync.request(targetPeriodMonth ?? toPeriodMonth(new Date()));
     return { ok: true, count };
   }
 
@@ -806,6 +809,8 @@ export class AppointmentsService {
     );
 
     // ET実績はET実績側の一括投入で入れるため、進捗がETになってもET管理へは自動で移さない(要望)
+    // 案件管理へは自動反映(進捗が ET / 成約 のアポ実績。要望)
+    this.dealSync.request(updated.periodMonth);
 
     return updated;
   }
@@ -839,6 +844,7 @@ export class AppointmentsService {
         success: true,
       },
     });
+    for (const m of new Set([periodMonth, ...before.map((b) => b.periodMonth)])) this.dealSync.request(m);
     return { ok: true, moved: result.count };
   }
 
