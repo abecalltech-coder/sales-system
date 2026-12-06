@@ -276,7 +276,27 @@ export async function recognizeBill(file: File, onProgress: (p: number, status: 
     // 2回目: 罫線を消した白黒。1つのまとまりとして行ごとに読む(表・画面の写真向け)
     await read(clean, PSM.SINGLE_BLOCK);
     // 拾えた項目が少ないときは、加工しない白黒でも読む(大きな太字の金額などは加工しないほうが読める)
-    if (extractBillFields(texts.join('\n\f\n')).length < 7) await read(plain, PSM.SINGLE_BLOCK);
+    // 読み方を変えて、必要な項目(料金・契約容量・使用量・住所・明細月・名義・お客さま番号)が揃うまで追加で読む(要望: 今後の明細も全部反映)。
+    // 揃えば打ち切るので、読みやすい写真は待ち時間が増えない
+    const KEYS = ['請求金額', '契約容量・電力', '使用量', '住所', '明細月', 'ご契約名義', 'お客さま番号'];
+    const missing = () => {
+      const got = new Set(extractBillFields(texts.join('\n\f\n')).map((f) => f.label));
+      return KEYS.filter((k) => !got.has(k));
+    };
+    const extra: [HTMLCanvasElement, (typeof PSM)[keyof typeof PSM]][] = [
+      [plain, PSM.SINGLE_BLOCK],
+      [norm, PSM.SPARSE_TEXT], // 枠や欄が点在する払込票・請求書向け(文字を拾えるだけ拾う)
+      [plain, PSM.SPARSE_TEXT],
+      [clean, PSM.AUTO],
+    ];
+    for (const [canvas, mode] of extra) {
+      const n = extractBillFields(texts.join('\n\f\n')).length;
+      const miss = missing().length;
+      // 全部揃った、またはほぼ揃った(拾えた項目が9以上で不足1つ)なら打ち切る(待ち時間を増やさない)
+      if (n >= 7 && (miss === 0 || (n >= 9 && miss <= 1))) break;
+      onProgress(0, '読み取りを重ねています');
+      await read(canvas, mode);
+    }
     // 名前は行だけ切り出して読み直す(斜めの写真・小さい字で崩れやすいため)
     const fields = extractBillFields(texts.join('\n\f\n'));
     const name = fields.find((f) => f.label === 'ご契約名義')?.value;
