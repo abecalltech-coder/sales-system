@@ -79,6 +79,18 @@ body,
 html,
 body {
   overscroll-behavior-y: none;
+  /* スマホは画面全体の横スクロールをさせない(要望: 横のスクロールは不要なので固定)。
+     表などの中の横スクロール(個別のoverflow要素)はそのまま使える */
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
 }
 
 /* スマホでのダブルタップ拡大・ピンチ拡大を確実に無効化する(要望: 拡大縮小を含めて画角を固定)。

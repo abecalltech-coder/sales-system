@@ -11,7 +11,18 @@ import { resizeImage } from '../../lib/image';
 import { logCopy } from '../../lib/copyLog';
 import { GroupEditor } from './GroupEditor';
 
-const ACCOUNT_BAR_HEIGHT = 36;
+// iPhone のホーム画面アプリは上端がステータスバーの下まで広がるので、その分(safe-area)を足す
+function safeAreaTop(): number {
+  if (typeof document === 'undefined') return 0;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);visibility:hidden';
+  document.body.appendChild(probe);
+  const h = probe.offsetHeight;
+  probe.remove();
+  return h;
+}
+const SAFE_TOP = safeAreaTop();
+const ACCOUNT_BAR_HEIGHT = 36 + SAFE_TOP;
 // 下メニューの高さ(52px)+ 枠線。ホームバーのある端末は safe-area 分を足す
 const PHONE_NAV_HEIGHT = 53 + safeAreaBottom();
 
@@ -116,6 +127,9 @@ export function ChatPage() {
     display: 'flex',
     background: 'var(--color-bg)',
     overscrollBehavior: 'contain',
+    // トーク中は全画面なので、ステータスバーの下から始める
+    boxSizing: 'border-box',
+    paddingTop: roomId ? SAFE_TOP : 0,
   };
 
   return (

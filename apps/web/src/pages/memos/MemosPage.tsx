@@ -127,7 +127,7 @@ export function MemosPage() {
 
   return (
     <AppLayout>
-      <div style={{ display: 'flex', height: isPhone ? 'calc(var(--viewport-height, 100vh) - 36px - 64px)' : 'calc(var(--viewport-height, 100vh) - 36px)', minHeight: 0 }}>
+      <div style={{ display: 'flex', height: isPhone ? 'calc(var(--viewport-height, 100vh) - 36px - env(safe-area-inset-top) - 64px)' : 'calc(var(--viewport-height, 100vh) - 36px)', minHeight: 0 }}>
         {showList && (
           <section
             aria-label="ノート一覧"

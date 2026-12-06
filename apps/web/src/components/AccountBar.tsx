@@ -44,8 +44,10 @@ export function AccountBar() {
         alignItems: 'center',
         justifyContent: 'flex-end',
         gap: 6,
-        height: 36,
-        padding: '0 10px',
+        // iPhone のホーム画面アプリは上端がステータスバー(時刻・電波)の下まで広がるので、その分を空けて、タブ名などが隠れないようにする(要望)
+        height: 'calc(36px + env(safe-area-inset-top))',
+        padding: 'env(safe-area-inset-top) 10px 0',
+        boxSizing: 'border-box',
         background: 'var(--color-surface)',
         borderBottom: '1px solid var(--color-border)',
       }}
