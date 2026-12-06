@@ -1,3 +1,4 @@
+import { PhoneCell } from '../../components/PhoneCell';
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
@@ -368,7 +369,7 @@ export function TossCasesListPage() {
       label: '店舗連絡先',
       width: 108,
       renderHeader: filterHeader('phone', '店舗連絡先'),
-      render: (r) => <InlineText value={r.customer?.phone} onSave={(v) => save(r, { phone: v })} />,
+      render: (r) => <PhoneCell value={r.customer?.phone} onSave={(v) => save(r, { phone: v })} />,
       copyValue: (r) => r.customer?.phone ?? '',
       pasteValue: (r, text) => save(r, { phone: text }),
     },
