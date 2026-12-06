@@ -57,7 +57,7 @@ const ET_COLUMNS: Col[] = [
   { src: '地域', key: 'region' },
 ];
 
-type Group = { values: Record<string, string>; points: number; sources: Set<'et' | 'apo'> };
+type Group = { values: Record<string, string>; points: number; sources: Set<'et' | 'apo'>; hasEt: boolean; restore: boolean };
 
 /**
  * ET実績・アポ実績 → 案件管理の自動反映(要望: 案件管理も自動反映。列は一致するものをそのまま拾って常に更新)。
@@ -69,6 +69,7 @@ type Group = { values: Record<string, string>; points: number; sources: Set<'et'
 export class DealSyncService {
   private readonly logger = new Logger(DealSyncService.name);
   private timers = new Map<string, NodeJS.Timeout>();
+  private restoreIds = new Map<string, Set<string>>();
   private running = Promise.resolve();
 
   constructor(
@@ -78,15 +79,21 @@ export class DealSyncService {
   ) {}
 
   /** 変更のたびに呼ぶ。短時間の連続はまとめて1回(2秒後)。応答は待たせない */
-  request(periodMonth: string | null | undefined) {
+  request(periodMonth: string | null | undefined, restoreRowIds: string[] = []) {
     if (!periodMonth) return;
+    // ET実績の一括投入で入れた行(要望: 一度消した案件も入れ直せる)は、まとめている間も覚えておく
+    const ids = this.restoreIds.get(periodMonth) ?? new Set<string>();
+    for (const id of restoreRowIds) ids.add(id);
+    this.restoreIds.set(periodMonth, ids);
     clearTimeout(this.timers.get(periodMonth));
     this.timers.set(
       periodMonth,
       setTimeout(() => {
         this.timers.delete(periodMonth);
+        const restore = this.restoreIds.get(periodMonth);
+        this.restoreIds.delete(periodMonth);
         // 同時に走らせない(順番待ち)
-        this.running = this.running.then(async () => void (await this.syncMonth(periodMonth))).catch((e) => this.logger.error(`案件管理の自動反映に失敗: ${e}`));
+        this.running = this.running.then(async () => void (await this.syncMonth(periodMonth, restore))).catch((e) => this.logger.error(`案件管理の自動反映に失敗: ${e}`));
       }, 2000),
     );
   }
@@ -100,7 +107,7 @@ export class DealSyncService {
     for (const m of [prev, cur]) this.request(m);
   }
 
-  async syncMonth(periodMonth: string): Promise<{ created: number; updated: number }> {
+  async syncMonth(periodMonth: string, restoreRowIds?: Set<string>): Promise<{ created: number; updated: number }> {
     const [fields, etRows, apos] = await Promise.all([
       this.prisma.dealField.findMany({ where: { active: true }, include: { options: true } }),
       this.prisma.etEntry.findMany({ where: { periodMonth, deletedAt: null }, orderBy: [{ manualOrder: 'asc' }, { createdAt: 'asc' }] }),
@@ -162,11 +169,17 @@ export class DealSyncService {
       if (Object.keys(values).length === 0) continue;
       const k = keyOf(values);
       if (!k) continue;
+      const isEt = str(src['進捗']) === 'ET';
+      const restore = !!restoreRowIds?.has(row.id);
       const g = groups.get(k);
-      if (!g) groups.set(k, { values, points, sources: new Set(['et']) });
+      if (!g) groups.set(k, { values, points, sources: new Set(['et']), hasEt: isEt, restore });
       else {
         addTo(g, values);
         g.points += points;
+        g.hasEt ||= isEt;
+        g.restore ||= restore;
+        // 進捗は ET の行を優先(案件管理に入るのは ET になった案件だけ)
+        if (isEt && values.status) g.values.status = values.status;
       }
     }
 
@@ -194,8 +207,9 @@ export class DealSyncService {
       if (g) {
         addTo(g, values);
         g.sources.add('apo');
+        g.hasEt ||= a.progress === 'ET';
       } else {
-        const ng: Group = { values, points: 0, sources: new Set(['apo']) };
+        const ng: Group = { values, points: 0, sources: new Set(['apo']), hasEt: a.progress === 'ET', restore: false };
         groups.set(`shop:${nk(a.shop)}`, ng);
         byShop.set(nk(a.shop), ng);
       }
@@ -256,7 +270,10 @@ export class DealSyncService {
         continue;
       }
       if (target) continue; // 同じ案件へ2つの組が当たった(通常は起きない)
-      if ([name && `name:${name}`, no && `no:${no}`, shop && `shop:${shop}`].some((k) => k && gone.has(k))) continue;
+      // 案件管理に新しく入るのは ET になった案件だけ(要望)。成約だけの行は、すでにある案件の更新にだけ使う
+      if (!g.hasEt) continue;
+      // 人が削除した案件は自動では作り直さない。ただし ET実績の一括投入で入れた行は入れ直す(要望)
+      if (!g.restore && [name && `name:${name}`, no && `no:${no}`, shop && `shop:${shop}`].some((k) => k && gone.has(k))) continue;
       order -= 10;
       const d = await this.prisma.deal.create({
         data: { values: g.values as Prisma.InputJsonValue, importedKeys: Object.keys(g.values), manualOrder: order, periodMonth },

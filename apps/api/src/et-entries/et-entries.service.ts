@@ -170,7 +170,7 @@ export class EtEntriesService {
     this.realtime.emitToAll('et-entries.updated', { periodMonth });
     const cbCases = await this.syncCbCases(touchedRows, userId);
     // 案件管理へも自動反映(要望)
-    this.dealSync.request(periodMonth);
+    this.dealSync.request(periodMonth, touchedRows.map((r) => r.id));
     return { created, updated, skipped, cbCases };
   }
 
