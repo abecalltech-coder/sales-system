@@ -493,28 +493,89 @@ function extractFromOne(text: string): BillField[] {
     const addr = extractAddress(text);
     if (addr) out.push({ label: '住所', value: addr });
   }
-  // 東電の払込票(項目名が値の上にある書式)。表として読めないので、数字の並びの特徴で拾う
+  // 東電の払込票(項目名が値の上にある書式)。表として読めないので、項目名の近くと数字の並びの特徴で拾う
   {
     const has = (l: string) => out.some((f) => f.label === l);
-    const tepco = /東京電力|54208\s*-?\s*11356/.test(flat);
+    // 読み取り結果が正しいと見て置き換える(一般的な拾い方が別の数字を拾っていることがあるため)
+    const put = (label: string, value: string) => {
+      const i = out.findIndex((f) => f.label === label);
+      if (i >= 0) out[i] = { label, value };
+      else out.push({ label, value });
+    };
+    const tepco = /東京電力|54208\s*-?\s*11356|従量電灯|払込金受入票|郵便振替払込/.test(flat);
     if (tepco) {
       if (!has('お客さま番号')) {
         const m = flat.match(/(5\d{4})\s*-?\s*(\d{5})\s*-\s*(\d)\s*-\s*(\d{2})/);
         if (m) out.push({ label: 'お客さま番号', value: `${m[1]}-${m[2]}-${m[3]}-${m[4]}` });
       }
-      // 年月分「8-7」(令和8年7月)と金額「¥12525」は並んで印字される
-      const ym = flat.match(/(?<![\d])([5-9])\s*[ー\-―]\s*(1[0-2]|[1-9])\s*[\\¥￥]\s*(\d{3,6})/);
-      if (ym) {
-        if (!has('明細月')) out.push({ label: '明細月', value: `${2018 + Number(ym[1])}年${Number(ym[2])}月` });
-        if (!has('請求金額')) out.push({ label: '請求金額', value: ym[3] });
+      // 金額(要望: 金額の欄=料金)。枠の中で「¥ 1 2 5 2 5」と1文字ずつ離れて読まれるので、空白をつないで数える。
+      // 受入票と領収証の2か所に同じ金額があるので、いちばん多く読めた値を使う
+      {
+        const counts = new Map<string, number>();
+        for (const m of flat.matchAll(/[\\¥￥]\s*((?:\d[\s,.]{0,2}){3,6})/g)) {
+          const d = m[1].replace(/\D/g, '');
+          if (d.length >= 3 && d.length <= 6) counts.set(d, (counts.get(d) ?? 0) + 1);
+        }
+        const best = [...counts].sort((x, y) => y[1] - x[1] || y[0].length - x[0].length)[0];
+        if (best) put('請求金額', best[0]);
       }
-      if (!has('契約容量・電力')) {
-        const m = flat.match(/(?<![\d.])(\d{1,3})\s*(kW|kVA)(?![A-Za-z])/i) ?? flat.match(/(?<![\d.])(\d{2,3})\s?A(?![A-Za-z])/);
-        if (m) out.push({ label: '契約容量・電力', value: `${m[1]}${m[2] ? m[2].replace(/^kw$/i, 'kW') : 'A'}` });
+      // 年月分「8-7」(令和8年7月)
+      {
+        const ym = flat.match(/(?<![\d])([5-9])\s*[ー\-―－]\s*(1[0-2]|[1-9])(?!\d)\s*(?:[\\¥￥]|払|金)/) ?? flat.match(/年\s*月\s*分\D{0,8}([5-9])\s*[ー\-―－]\s*(1[0-2]|[1-9])(?!\d)/);
+        if (ym && !has('明細月')) out.push({ label: '明細月', value: `${2018 + Number(ym[1])}年${Number(ym[2])}月` });
+      }
+      // 契約容量(要望: 「ご契約」の欄=契約容量)。「60 A」。0がOに読まれることがある
+      let capEnd = -1;
+      {
+        const m =
+          flat.match(/ご?契約[^\dA-Za-z]{0,6}([0-9Oo]{2,3})\s?[AＡ](?![A-Za-z])/) ??
+          flat.match(/(?<![\d.])(\d{1,3})\s*(kW|kVA)(?![A-Za-z])/i) ??
+          flat.match(/(?<![\d.A-Za-z])([1-9][0-9Oo]|[1-9][0-9Oo]{2})\s?[AＡ](?![A-Za-z])/);
+        if (m) capEnd = (m.index ?? 0) + m[0].length;
+        if (m) put('契約容量・電力', m[2] ? `${m[1]}${m[2].replace(/^kw$/i, 'kW')}` : `${m[1].replace(/[Oo]/g, '0')}A`);
+      }
+      // 使用量(要望: 「ご使用量kWh」の欄)。項目名の後ろに数字が来る。読めないときは契約容量の行の次の数字
+      {
+        const m = flat.match(/使用.{0,2}量\s*[kKkＫ][wWＷ]?.{0,1}[hHnNｈ]?\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{1,5})(?!\d)/);
+        let v = m?.[1];
+        if (!v) {
+          const after = capEnd >= 0 ? flat.slice(capEnd, capEnd + 40).match(/(?<![\d-])(\d{2,4})(?![\d-])/) : null;
+          v = after?.[1];
+        }
+        if (v) put('使用量', `${v} kWh`);
       }
       if (!has('契約種別')) {
         const m = flat.match(/従量電灯\s*[A-C]|低圧電力/);
         if (m) out.push({ label: '契約種別', value: m[0].replace(/\s/g, '') });
+      }
+      // 住所・名義(要望: 「ご使用場所/ご契約名義」の欄)。縦書きの見出しは読めないので、
+      // 都道府県の無い「○○市」から始まる行〜「様」で終わる行までを住所、その最後の「様」の行を名義とする
+      {
+        const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+        const start = lines.findIndex((l) => {
+          const t = l.replace(/\s+/g, '');
+          return /^[一-龥ぁ-んァ-ヶ]{1,5}[市区町村郡]/.test(t) && t.length <= 14 && !/番号|金額|年月|地区|電話|カスタマー|問い合わせ|口座|加入者/.test(t);
+        });
+        if (start >= 0) {
+          const addrParts: string[] = [];
+          let name = '';
+          for (let i = start; i < Math.min(lines.length, start + 9); i++) {
+            const l = lines[i];
+            if (/お支払人|氏名|期限|コンビニ/.test(l)) break;
+            if (/[様殿]\s*$/.test(l)) {
+              name = l.replace(/\s*[様殿]\s*$/, '').trim();
+              break;
+            }
+            addrParts.push(l);
+          }
+          const addr = addrParts.join('').replace(/\s+/g, '').replace(/\(地\)|（地）/g, '');
+          if (addr.length >= 4) put('住所', addr);
+          if (name && !/[|｜\d]/.test(name)) put('ご契約名義', name);
+        }
+        if (!out.some((f) => f.label === 'ご契約名義')) {
+          const m = flat.match(/お支払人氏名\s*(\S[^様殿]{1,20}?)\s*[様殿]/);
+          if (m) out.push({ label: 'ご契約名義', value: m[1].trim() });
+        }
       }
     }
   }

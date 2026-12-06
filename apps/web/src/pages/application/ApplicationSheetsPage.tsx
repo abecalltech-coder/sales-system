@@ -796,7 +796,8 @@ function billPatch(text: string, doryoku: boolean): Section {
   put('usage', fields['使用量']?.replace(/\s*kWh$/i, ''));
   put('billMonth', fields['明細月'] && normalizeSlashDate(fields['明細月'], 'month'));
   put('addressZip', fields['郵便番号']);
-  put('address', fields['住所']);
+  // 住所は詰めて表示する(要望: スペース無し)
+  put('address', fields['住所']?.replace(/\s+/g, ''));
   if (doryoku) {
     put('period', fields['使用期間']);
     put('powerFactor', fields['力率']?.replace(/%$/, ''));
