@@ -70,9 +70,12 @@ const STANDALONE_NAV: NavItem[] = [
   { to: '/chat', label: 'チャット', icon: 'chat' },
   { to: '/memos', label: 'ノート', icon: 'memo' },
   { to: '/work-rules', label: '稼働ルール', icon: 'book' },
-  // 外部アプリ連携(要望: Zoom Phone の番号登録もここ。管理者の Google 連携もここ)。ZoomPhone は各自の端末に保存するので全員が使える
-  { to: '/admin/integrations', label: '外部アプリ連携', icon: 'link' },
 ];
+/**
+ * 外部アプリ連携(要望: Zoom Phone の番号登録もここ。管理者の Google 連携もここ)。ZoomPhone は各自の端末に保存するので全員が使える。
+ * PC は独立タブ、スマホは「設定」の中(要望)
+ */
+const INTEGRATIONS_NAV: NavItem = { to: '/admin/integrations', label: '外部アプリ連携', icon: 'link' };
 
 const ADMIN_NAV_GROUP: NavGroup = {
   title: '管理',
@@ -408,7 +411,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isTabVisible = (to: string) => ALWAYS_VISIBLE.has(to) || !visibleTabs || visibleTabs.includes(to);
   // 中のタブが全部非表示のジャンルは出さない
   const genres = NAV_GENRES.map((g) => ({ ...g, items: g.items.filter((i) => isTabVisible(i.to)) })).filter((g) => g.items.length > 0);
-  const standalone = STANDALONE_NAV.filter((i) => isTabVisible(i.to));
+  const standalone = [...STANDALONE_NAV, INTEGRATIONS_NAV].filter((i) => isTabVisible(i.to));
   const adminItems = isAdmin ? ADMIN_NAV_GROUP.items.filter((i) => isTabVisible(i.to)) : [];
 
   // 開いているジャンル(PC)。今の画面のジャンルは自動で開く
@@ -443,7 +446,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <AccountBar />
           {children}
         </main>
-        <PhoneBottomNav genres={genres} standalone={standalone} adminItems={adminItems} />
+        {/* スマホ: 外部アプリ連携は下メニューの独立タブではなく「設定」の中(管理者以外にも「設定」を出す) */}
+        <PhoneBottomNav
+          genres={genres}
+          standalone={standalone.filter((i) => i.to !== INTEGRATIONS_NAV.to)}
+          adminItems={[...adminItems, INTEGRATIONS_NAV]}
+        />
       </div>
     );
   }
