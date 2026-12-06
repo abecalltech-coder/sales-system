@@ -26,7 +26,8 @@ export type IconName =
   | 'flag'
   | 'grid'
   | 'yen'
-  | 'script';
+  | 'script'
+  | 'phone';
 
 const PATHS: Record<IconName, JSX.Element> = {
   chart: (
@@ -93,6 +94,9 @@ const PATHS: Record<IconName, JSX.Element> = {
   ),
   puzzle: (
     <path d="M9 3.5a1.5 1.5 0 0 1 3 0c0 .5-.2 1 .3 1.5H15a1 1 0 0 1 1 1v2.2c.5.5 1 .3 1.5.3a1.5 1.5 0 0 1 0 3c-.5 0-1-.2-1.5.3V17a1 1 0 0 1-1 1h-2.7c-.5-.5-.3-1-.3-1.5a1.5 1.5 0 0 0-3 0c0 .5.2 1-.3 1.5H6a1 1 0 0 1-1-1v-2.7c-.5-.5-1-.3-1.5-.3a1.5 1.5 0 0 1 0-3c.5 0 1 .2 1.5-.3V6a1 1 0 0 1 1-1h2.7c.5-.5.3-1 .3-1.5Z" />
+  ),
+  phone: (
+    <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />
   ),
   link: (
     <>

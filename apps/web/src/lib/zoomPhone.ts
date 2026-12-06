@@ -25,3 +25,27 @@ export function zoomPhoneE164(raw: string): string | null {
 }
 
 export type CallerId = { label: string; number: string };
+
+/** 登録した発信番号。isDefault=Zoom Phone の既定の番号(発信時に callerid を付けずにかける)。見る人ごとにこの端末へ保存 */
+export type SavedCaller = CallerId & { isDefault?: boolean };
+
+const callersKey = (userId: string) => `zoomPhone.callerIds:${userId}`;
+export const lastCallerKey = (userId: string) => `zoomPhone.lastCaller:${userId}`;
+
+export function readCallers(userId: string): SavedCaller[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(callersKey(userId)) ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.number === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCallers(userId: string, list: SavedCaller[]): void {
+  try {
+    localStorage.setItem(callersKey(userId), JSON.stringify(list));
+    window.dispatchEvent(new Event('zoomPhone.callers'));
+  } catch {
+    /* 保存できない端末では登録できない */
+  }
+}

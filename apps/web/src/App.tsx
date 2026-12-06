@@ -22,6 +22,7 @@ import { ApplicationSheetsPage } from './pages/application/ApplicationSheetsPage
 import { TasksPage } from './pages/tasks/TasksPage';
 import { MemosPage } from './pages/memos/MemosPage';
 import { WorkRulesPage } from './pages/work-rules/WorkRulesPage';
+import { ZoomPhoneSettingsPage } from './pages/zoom-phone/ZoomPhoneSettingsPage';
 import { CloseReportPage } from './pages/close-reports/CloseReportPage';
 import { CbCasesPage } from './pages/cb-cases/CbCasesPage';
 import { TalkScriptsPage } from './pages/talk-scripts/TalkScriptsPage';
@@ -61,6 +62,7 @@ export function App() {
         <Route path="/tasks" element={protect(<TasksPage />)} />
         <Route path="/memos" element={protect(<MemosPage />)} />
         <Route path="/work-rules" element={protect(<WorkRulesPage />)} />
+        <Route path="/zoom-phone" element={protect(<ZoomPhoneSettingsPage />)} />
         <Route path="/close-reports" element={protect(<CloseReportPage />)} />
         <Route path="/cb-cases" element={protect(<CbCasesPage />)} />
         <Route path="/talk-scripts" element={protect(<TalkScriptsPage />)} />

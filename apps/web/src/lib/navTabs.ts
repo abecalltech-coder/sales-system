@@ -41,7 +41,7 @@ export function isNavTabAllowed(path: string, visibleTabs: string[] | null | und
 }
 
 /** 一覧に無くても最初に開いてよい画面(全員が使うタブ) */
-const FREE_PATHS = ['/tasks', '/chat', '/memos', '/work-rules'];
+const FREE_PATHS = ['/tasks', '/chat', '/memos', '/work-rules', '/zoom-phone'];
 const LAST_PATH_KEY = 'nav.lastPath';
 
 /** 今開いている画面を覚える(要望: アプリを開いたとき、前回開いていた画面を最初に出す) */
