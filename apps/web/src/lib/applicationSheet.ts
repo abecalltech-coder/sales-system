@@ -23,12 +23,35 @@ export interface FieldDef {
   layout?: 'wide' | 'solo';
   /** 全体コピーに単独の行として出さない(キャンペーンはプランの後ろに付けるため) */
   noCopyLine?: boolean;
+  /** 入力画面には出さない(電気情報のプランは申込情報へ移したが、全体コピーの電気情報には今までどおり出すため) */
+  editHidden?: boolean;
 }
 
 /** 申し込みプランの選択肢に、クローズ報告の獲得プランへ足して出すもの(要望) */
 export const EXTRA_PLANS = ['セレクト'];
 
 export const INPUT_CODES = ['CT', 'CH'];
+
+export const CAMPAIGNS = ['なし', 'ウェルカム割', 'スタート12'];
+export const PAY_METHODS = ['口座', 'クレカ', 'コンビニ支払'];
+export const ACQUIRE_TYPES = ['ペーパーレス', 'テレマ'];
+
+/**
+ * 承認情報(要望): 申込情報の下に作る。中身はそのまま保存して見返せる。
+ * 全体コピーには出さない(キャッシュバック・違約金系だけ、投入コードの下へ金額つきで出す)。
+ * on=true の項目は「チェックを入れたら有」、money=true の項目は金額(円)も入れる。
+ */
+export const APPROVAL_ITEMS: { key: string; label: string; money?: boolean; copy?: boolean }[] = [
+  { key: 'enepal', label: '解約金補填（エネパル）', money: true, copy: true },
+  { key: 'existing', label: '解約金補填（既契約）', money: true, copy: true },
+  { key: 'cashback', label: 'キャッシュバック', money: true, copy: true },
+  { key: 'unknownCust', label: '客番不明投入' },
+  { key: 'tele', label: 'テレマ獲得' },
+  { key: 'conv', label: 'コンビニ支払' },
+  { key: 'tmsOff', label: 'TMS初期外し' },
+];
+/** 承認情報の金額の保存キー(例: enepal → enepalAmt) */
+export const amtKey = (key: string) => `${key}Amt`;
 
 export const APPLICATION_FIELDS: FieldDef[] = [
   { key: 'name', label: '申し込み名義', bullet: true },
@@ -43,6 +66,12 @@ export const APPLICATION_FIELDS: FieldDef[] = [
   { key: 'callbackTime', label: '後確希望時間', bullet: true },
   { key: 'callbackContact', label: '後確連絡先', gapBefore: true },
   { key: 'smsTo', label: 'SMS送付先' },
+  // 電気情報から移動(要望)。申し込みプラン+キャンペーンは全体コピーの電気情報の行に出す
+  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo', noCopyLine: true },
+  { key: 'campaign', label: 'キャンペーン', kind: 'select', options: CAMPAIGNS, noCopyLine: true },
+  // 支払い方法・獲得種別(要望)。全体コピーでは投入コードの下に出す
+  { key: 'payMethod', label: '支払い方法', kind: 'select', options: PAY_METHODS, noCopyLine: true },
+  { key: 'acquireType', label: '獲得種別', kind: 'select', options: ACQUIRE_TYPES, noCopyLine: true },
 ];
 
 const ELECTRIC_COMMON: FieldDef[] = [
@@ -53,9 +82,7 @@ const ELECTRIC_COMMON: FieldDef[] = [
   { key: 'capacity', label: '契約容量', layout: 'solo' },
   { key: 'holder', label: '電気契約名義' },
   { key: 'holderKana', label: '電気契約名義(フリガナ)' },
-  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo' },
-  { key: 'campaign', label: 'キャンペーン', kind: 'select', options: ['なし', 'ウェルカム割', 'スタート12'], noCopyLine: true },
-  { key: 'mgmtFee', label: '供給管理費' },
+  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo', editHidden: true },
 ];
 
 export const JURYO_FIELDS: FieldDef[] = [
@@ -107,6 +134,8 @@ export interface SheetData {
   application: Section;
   hasContact?: boolean;
   contact?: Section;
+  /** 承認情報(要望)。mgmtFee=供給管理費/相対、<key>=1 で有、<key>Amt=金額 */
+  approval?: Section;
   juryoList: Section[];
   doryokuList: Section[];
   juryo?: Section;
@@ -118,7 +147,7 @@ export type ElectricKind = 'juryo' | 'doryoku';
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().slice(0, 8) : String(Date.now()));
 export const newContract = (kind: ElectricKind): Section => ({ _key: newKey(), ...(kind === 'doryoku' ? { powerFactor: '90' } : {}) });
 
-export const emptySheetData = (): SheetData => ({ application: {}, juryoList: [], doryokuList: [] });
+export const emptySheetData = (): SheetData => ({ application: {}, approval: {}, juryoList: [], doryokuList: [] });
 
 /** 保存済みデータを今の形にそろえる(複数契約対応前のデータも読めるように) */
 export function normalizeSheetData(raw: Partial<SheetData> | null | undefined): SheetData {
@@ -129,7 +158,20 @@ export function normalizeSheetData(raw: Partial<SheetData> | null | undefined): 
     const old = kind === 'juryo' ? d.juryo : d.doryoku;
     return old && Object.keys(old).length ? [{ ...old, _key: kind }] : [];
   };
-  return { application: d.application ?? {}, hasContact: !!d.hasContact, contact: d.contact ?? {}, juryoList: list('juryo'), doryokuList: list('doryoku') };
+  const juryoList = list('juryo');
+  const doryokuList = list('doryoku');
+  // プラン・キャンペーン・供給管理費は申込情報/承認情報へ移動(要望)。以前の保存データは最初の契約の値を引き継ぎ、契約側からは外す
+  const application: Section = { ...(d.application ?? {}) };
+  const approval: Section = { ...(d.approval ?? {}) };
+  const strip = (arr: Section[]) =>
+    arr.map((c) => {
+      if (c.plan && !application.plan) application.plan = c.plan;
+      if (c.campaign && !application.campaign) application.campaign = c.campaign;
+      if (c.mgmtFee && !approval.mgmtFee) approval.mgmtFee = c.mgmtFee;
+      const { plan: _p, campaign: _c, mgmtFee: _m, ...rest } = c;
+      return rest;
+    });
+  return { application, hasContact: !!d.hasContact, contact: d.contact ?? {}, approval, juryoList: strip(juryoList), doryokuList: strip(doryokuList) };
 }
 
 /** 郵便番号は「123-4567」に整える */
@@ -214,10 +256,75 @@ export function sheetText(sheet: { inputCode: string | null; hasJuryo: boolean; 
     const c = data.contact ?? {};
     applicationText += `\n\n${CONTACT_FIELDS.map((f) => `${f.label}：${(c[f.key] ?? '').trim()}`).join('\n')}`;
   }
-  const parts = [`投入コード：${sheet.inputCode ?? ''}`, applicationText];
+  // 投入コードの下に、支払い方法・獲得種別と、承認情報のうちキャッシュバック・違約金系だけを出す(金額つき。要望)
+  const head = [`投入コード：${sheet.inputCode ?? ''}`];
+  const app = data.application;
+  if ((app.payMethod ?? '').trim()) head.push(`支払い方法：${app.payMethod.trim()}`);
+  if ((app.acquireType ?? '').trim()) head.push(`獲得種別：${app.acquireType.trim()}`);
+  for (const it of APPROVAL_ITEMS) {
+    if (!it.copy || data.approval?.[it.key] !== '1') continue;
+    const amt = (data.approval?.[amtKey(it.key)] ?? '').trim();
+    head.push(`${it.label}：${amt ? `${amt}円` : '有'}`);
+  }
+  const parts = [head.join('\n'), applicationText];
+  // 電気情報の「申し込みプラン」は申込情報のプラン+キャンペーンを出す(全体コピーの書式は今までどおり)
   const add = (title: string, fields: FieldDef[], list: Section[]) =>
-    list.forEach((s, i) => parts.push(sectionText(list.length > 1 ? `${title}${i + 1}` : title, fields, s)));
+    list.forEach((s, i) => parts.push(sectionText(list.length > 1 ? `${title}${i + 1}` : title, fields, { ...s, plan: app.plan ?? s.plan ?? '', campaign: app.campaign ?? s.campaign ?? '' })));
   if (sheet.hasJuryo) add('従量情報', JURYO_FIELDS, data.juryoList.length ? data.juryoList : [{}]);
   if (sheet.hasDoryoku) add('動力情報', DORYOKU_FIELDS, data.doryokuList.length ? data.doryokuList : [{ powerFactor: '90' }]);
   return parts.join('\n\n');
+}
+
+
+const NFKC = (v: string) => v.normalize('NFKC');
+
+/**
+ * 貼り付けたテキストから、同じ項目名の行を拾って入力欄へ反映する値にする(要望: 電気情報のテキスト反映)。
+ * 「契約電力会社：東京電力」のような行(先頭の「・」は無視)。料金の円・使用量のkwh・力率の%、〒つきの住所も受け付ける。
+ * 選択式の項目は選択肢にあるときだけ反映。空の値は反映しない。
+ */
+export function parseFieldText(text: string, fields: FieldDef[]): { patch: Section; labels: string[] } {
+  const patch: Section = {};
+  const labels: string[] = [];
+  const lines = text.split(/\r?\n/).map((l) => NFKC(l).replace(/^[\s・･●■□]+/, '').trim());
+  for (const f of fields) {
+    const label = NFKC(f.label);
+    const line = lines.find((l) => l.startsWith(`${label}:`));
+    if (line === undefined) continue;
+    const raw = line.slice(label.length + 1).trim();
+    if (!raw) continue;
+    let ok = true;
+    switch (f.kind) {
+      case 'zipAddress': {
+        const m = /^〒?\s*(\d{3}-?\d{4})?\s*(.*)$/.exec(raw);
+        if (m?.[1]) patch[`${f.key}Zip`] = m[1];
+        patch[f.key] = (m?.[2] ?? raw).trim();
+        break;
+      }
+      case 'yen':
+        patch[f.key] = formatComma(raw.replace(/円$/, '').trim());
+        break;
+      case 'kwh':
+        patch[f.key] = raw.replace(/kwh$/i, '').trim();
+        break;
+      case 'percent':
+        patch[f.key] = raw.replace(/%$/, '').trim();
+        break;
+      case 'select':
+        if (f.options?.includes(raw)) patch[f.key] = raw;
+        else ok = false;
+        break;
+      case 'planSelect': {
+        // 「プラン+キャンペーン」の形はキャンペーンも分けて反映する
+        const [plan, campaign] = raw.split('+');
+        patch[f.key] = plan.trim();
+        if (campaign) patch.campaign = campaign.trim();
+        break;
+      }
+      default:
+        patch[f.key] = f.format ? normalizeSlashDate(raw, f.format) : raw;
+    }
+    if (ok) labels.push(f.label);
+  }
+  return { patch, labels };
 }

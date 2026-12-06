@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { useCloseReportConfig } from '../close-reports/CloseReportPage';
+import { feeOptions } from '../../lib/closeReport';
 import { useMe } from '../../hooks/useApi';
 import { api, ApiError } from '../../lib/api';
 import { logCopy } from '../../lib/copyLog';
@@ -26,6 +27,9 @@ import {
   sheetText,
   viewOrder,
   EXTRA_PLANS,
+  APPROVAL_ITEMS,
+  amtKey,
+  parseFieldText,
 } from '../../lib/applicationSheet';
 
 interface SheetRow {
@@ -216,6 +220,29 @@ function SheetEditor({
   };
 
   const setSection = (sec: 'application' | 'contact', patch: Section) => setD((cur) => ({ ...cur, data: { ...cur.data, [sec]: { ...(cur.data[sec] ?? {}), ...patch } } }));
+  // 支払い方法「コンビニ支払」⇔ 承認情報「コンビニ支払」、獲得種別「テレマ」⇔ 承認情報「テレマ獲得」は、どちらを選んでも両方に反映する(要望)
+  const SYNC = [
+    { appKey: 'payMethod', value: 'コンビニ支払', apKey: 'conv' },
+    { appKey: 'acquireType', value: 'テレマ', apKey: 'tele' },
+  ] as const;
+  const changeApplication = (patch: Section) =>
+    setD((cur) => {
+      const application = { ...(cur.data.application ?? {}), ...patch };
+      const approval = { ...(cur.data.approval ?? {}) };
+      for (const r of SYNC) if (r.appKey in patch) approval[r.apKey] = patch[r.appKey] === r.value ? '1' : '';
+      return { ...cur, data: { ...cur.data, application, approval } };
+    });
+  const changeApproval = (patch: Section) =>
+    setD((cur) => {
+      const approval = { ...(cur.data.approval ?? {}), ...patch };
+      const application = { ...(cur.data.application ?? {}) };
+      for (const r of SYNC) {
+        if (!(r.apKey in patch)) continue;
+        if (patch[r.apKey] === '1') application[r.appKey] = r.value;
+        else if (application[r.appKey] === r.value) application[r.appKey] = '';
+      }
+      return { ...cur, data: { ...cur.data, application, approval } };
+    });
   const listKey = (kind: ElectricKind): 'juryoList' | 'doryokuList' => (kind === 'juryo' ? 'juryoList' : 'doryokuList');
   // 従量・動力は複数契約(要望)。i 番目の契約を更新する
   const setContract = (kind: ElectricKind, i: number, patch: Section) =>
@@ -331,7 +358,7 @@ function SheetEditor({
               </button>
             ))}
           >
-            <Fields fields={APPLICATION_FIELDS} values={d.data.application} onChange={(p) => setSection('application', p)} />
+            <Fields fields={APPLICATION_FIELDS} values={d.data.application} onChange={changeApplication} />
             {/* 担当者(要望: 常時表示ではなく「担当者追加」で出す) */}
             {d.data.hasContact ? (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--color-border)' }}>
@@ -352,6 +379,10 @@ function SheetEditor({
                 ＋ 担当者追加
               </button>
             )}
+          </SectionBox>
+
+          <SectionBox title="承認情報">
+            <ApprovalFields approval={d.data.approval ?? {}} plan={d.data.application.plan ?? ''} onChange={changeApproval} />
           </SectionBox>
 
           {electricTypes.map((t) => {
@@ -379,6 +410,10 @@ function SheetEditor({
                       </>
                     }
                   >
+                    <TextReflect
+                      fields={viewOrder(t === 'juryo' ? JURYO_FIELDS : DORYOKU_FIELDS).filter((f) => !f.editHidden)}
+                      onApply={(patch) => setContract(t, i, patch)}
+                    />
                     <SheetPhotos
                       sheetId={d.id}
                       kind={t}
@@ -429,6 +464,108 @@ function SheetEditor({
   );
 }
 
+/**
+ * 承認情報(要望): 申込情報の下。供給管理費/相対は今までの選択肢(クローズ報告の獲得プランに合わせたもの。合うルールが無ければ手入力)、
+ * ほかはチェックを入れると「有」。解約金補填・キャッシュバックは金額(円・3桁区切り)も入れる。入力内容はそのまま保存され、見返せる。
+ */
+function ApprovalFields({ approval, plan, onChange }: { approval: Section; plan: string; onChange: (patch: Section) => void }) {
+  const { data: config } = useCloseReportConfig();
+  const fees = config ? feeOptions(config, plan) : null;
+  const fee = approval.mgmtFee ?? '';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <label style={{ display: 'grid', gridTemplateColumns: '128px minmax(0, 1fr)', alignItems: 'center', gap: 6, padding: '3px 0', fontWeight: 700 }}>
+        <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>供給管理費/相対</span>
+        {fees ? (
+          <select value={fee} onChange={(e) => onChange({ mgmtFee: e.target.value })} style={{ fontSize: 13 }}>
+            <option value="">選択</option>
+            {fee && !fees.includes(fee) && <option value={fee}>{fee}</option>}
+            {fees.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <AutoText value={fee} onChange={(v) => onChange({ mgmtFee: v })} placeholder={plan ? undefined : '申し込みプランを選ぶと選択肢が出ます'} />
+        )}
+      </label>
+      {APPROVAL_ITEMS.map((it) => {
+        const on = approval[it.key] === '1';
+        return (
+          <div key={it.key} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '5px 0', borderTop: '1px solid var(--color-sunken)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 160, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" checked={on} onChange={(e) => onChange({ [it.key]: e.target.checked ? '1' : '' })} style={{ width: 18, height: 18 }} />
+              {it.label}
+            </label>
+            {it.money && on && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>＋</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={approval[amtKey(it.key)] ?? ''}
+                  onChange={(e) => onChange({ [amtKey(it.key)]: formatComma(e.target.value) })}
+                  placeholder="0"
+                  aria-label={`${it.label}の金額`}
+                  style={{ width: 110, textAlign: 'right', fontSize: 13 }}
+                />
+                <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>円</span>
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * 電気情報のテキスト反映(要望): 貼り付けたテキストに同じ項目名の行があれば、そのまま入力欄へ反映する。
+ * 例) 「契約電力会社：東京電力」「料金：12,000円」。項目名が合わない行は無視する。
+ */
+function TextReflect({ fields, onApply }: { fields: FieldDef[]; onApply: (patch: Section) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const apply = () => {
+    const { patch, labels } = parseFieldText(text, fields);
+    if (labels.length === 0) {
+      setMsg('同じ項目名の行が見つかりませんでした(例: 契約電力会社：東京電力)');
+      return;
+    }
+    onApply(patch);
+    setMsg(`${labels.length}項目を反映しました: ${labels.join('、')}`);
+    setText('');
+  };
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <button type="button" onClick={() => setOpen((v) => !v)} style={{ fontSize: 12, padding: '3px 10px' }}>
+        テキスト反映
+      </button>
+      {open && (
+        <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <textarea
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setMsg(null);
+            }}
+            placeholder="電気情報のテキストを貼り付け(項目名：内容 の行)"
+            style={{ width: '100%', boxSizing: 'border-box', minHeight: 90, fontSize: 12, padding: 6 }}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button type="button" className="btn-primary" disabled={!text.trim()} onClick={apply} style={{ fontSize: 12, padding: '3px 12px' }}>
+              反映する
+            </button>
+            {msg && <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{msg}</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SectionBox({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section style={{ border: '1px solid var(--color-border)', borderRadius: 8 }}>
@@ -448,7 +585,7 @@ function SectionBox({ title, actions, children }: { title: string; actions?: Rea
 function Fields({ fields, values, onChange }: { fields: FieldDef[]; values: Section; onChange: (patch: Section) => void }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', columnGap: 14 }}>
-      {fields.map((f) => (
+      {fields.filter((f) => !f.editHidden).map((f) => (
         <Fragment key={f.key}>
           <label
             style={{
