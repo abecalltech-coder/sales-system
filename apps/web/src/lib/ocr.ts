@@ -489,6 +489,16 @@ function extractFromOne(text: string): BillField[] {
     }
     if (year && month && month >= 1 && month <= 12) out.push({ label: '明細月', value: `${year}年${month}月` });
   }
+  // 年月日の欄(要望): 「令和8年7月23日」「平成30年7月」などの和暦の日付から明細月を拾い、西暦に直す(「○月分」などで拾えなかったときだけ)
+  if (!out.some((f) => f.label === '明細月')) {
+    // 支払期限の日付は明細月ではないので除く
+    const m = [...flat.matchAll(/(令和|平成|[RH])\s*(\d{1,2})\s*年\s*(\d{1,2})\s*月/g)].find((x) => !/期限/.test(flat.slice(Math.max(0, (x.index ?? 0) - 8), x.index)));
+    if (m) {
+      const base = m[1] === '令和' || m[1] === 'R' ? 2018 : 1988;
+      const month = Number(m[3]);
+      if (month >= 1 && month <= 12) out.push({ label: '明細月', value: `${base + Number(m[2])}年${month}月` });
+    }
+  }
   {
     const addr = extractAddress(text);
     if (addr) out.push({ label: '住所', value: addr });
