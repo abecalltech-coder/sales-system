@@ -29,7 +29,6 @@ export const ALL_NAV_TABS: NavTabDef[] = [
   { key: '/admin/masters', label: 'マスタ管理', group: '管理' },
   { key: '/admin/toss-form', label: 'トスフォーム設定', group: '管理' },
   { key: '/admin/apo-form', label: 'アポフォーム設定', group: '管理' },
-  { key: '/admin/integrations', label: '連携設定', group: '管理' },
   { key: '/admin/audit-logs', label: '操作ログ', group: '管理' },
 ];
 
@@ -41,7 +40,7 @@ export function isNavTabAllowed(path: string, visibleTabs: string[] | null | und
 }
 
 /** 一覧に無くても最初に開いてよい画面(全員が使うタブ) */
-const FREE_PATHS = ['/tasks', '/chat', '/memos', '/work-rules', '/zoom-phone'];
+const FREE_PATHS = ['/tasks', '/chat', '/memos', '/work-rules'];
 const LAST_PATH_KEY = 'nav.lastPath';
 
 /** 今開いている画面を覚える(要望: アプリを開いたとき、前回開いていた画面を最初に出す) */

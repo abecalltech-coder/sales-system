@@ -26,7 +26,7 @@ const RESOURCE_TABS: Record<string, string> = {
   'automation-rules': 'マスタ管理',
   'toss-form': 'トスフォーム設定',
   'custom-fields': 'カスタム項目管理',
-  integrations: '連携設定',
+  integrations: '外部アプリ連携',
   'system-settings': 'システム設定',
   'appointment-reports': 'CLカレンダー',
   visits: '訪問',

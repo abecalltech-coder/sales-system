@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react';
-import { AppLayout } from '../../components/AppLayout';
 import { useMe } from '../../hooks/useApi';
-import { useIsPhone } from '../../lib/useIsPhone';
 import { readCallers, writeCallers, zoomPhoneE164, type SavedCaller } from '../../lib/zoomPhone';
 
 /**
  * Zoom Phone の発信番号の登録(要望: 設定タブで登録。電話番号の📞を押したときは選ぶだけ)。
  * 登録は見る人ごとにこの端末へ保存する。「既定」は Zoom Phone 側の既定の番号(発信時に番号を指定せずにかける)。
  */
-export function ZoomPhoneSettingsPage() {
+export function ZoomPhoneSection() {
   const { data: me } = useMe();
-  const isPhone = useIsPhone();
   const userId = me?.id ?? '';
   const [list, setList] = useState<SavedCaller[]>([]);
   const [label, setLabel] = useState('');
@@ -34,11 +31,9 @@ export function ZoomPhoneSettingsPage() {
   };
 
   return (
-    <AppLayout>
-      <div className="page" style={{ padding: isPhone ? '16px 16px 24px' : undefined, maxWidth: 560 }}>
-        <div className="page-header">
-          <h1 className="page-title">ZoomPhone設定</h1>
-        </div>
+    <section className="card" style={{ padding: 12, marginBottom: 12 }}>
+      <h2 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 6px' }}>ZoomPhone設定</h2>
+      <div>
         <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '0 0 12px' }}>
           Zoom Phone の発信番号を登録します。電話番号の📞を押すと、ここで登録した番号から発信する番号を選べます。
           「既定」は Zoom Phone の既定の番号です。登録はこの端末だけに保存されます。
@@ -73,6 +68,6 @@ export function ZoomPhoneSettingsPage() {
           </button>
         </div>
       </div>
-    </AppLayout>
+    </section>
   );
 }

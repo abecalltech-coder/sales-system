@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { useGoogleCalendarStatus } from '../../hooks/useApi';
 import { api } from '../../lib/api';
+import { useMe } from '../../hooks/useApi';
+import { ZoomPhoneSection } from '../zoom-phone/ZoomPhoneSection';
 
 function GoogleCalendarIntegrationSection() {
   const { data: status, isLoading } = useGoogleCalendarStatus();
@@ -81,12 +83,16 @@ function GoogleCalendarIntegrationSection() {
 }
 
 export function IntegrationsPage() {
+  // Google 連携は管理者だけ。ZoomPhone設定は全員(各自の端末に番号を登録する)
+  const { data: me } = useMe();
+  const isAdmin = !!me?.roles.some((r) => r === 'ADMIN' || r === 'SUPER_ADMIN');
   return (
     <AppLayout>
       <div className="page" style={{ maxWidth: 680 }}>
-        <h1 className="page-title" style={{ marginBottom: 10 }}>連携設定</h1>
+        <h1 className="page-title" style={{ marginBottom: 10 }}>外部アプリ連携</h1>
 
-        <GoogleCalendarIntegrationSection />
+        {isAdmin && <GoogleCalendarIntegrationSection />}
+        <ZoomPhoneSection />
       </div>
     </AppLayout>
   );

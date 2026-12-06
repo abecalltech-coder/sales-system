@@ -74,7 +74,7 @@ export function PhoneCell({ value, onSave }: { value: string | null | undefined;
                 <button type="button" className="btn" style={{ width: '100%', textAlign: 'left', marginBottom: 4 }} onClick={() => dial(null)}>
                   Zoomの既定の番号でかける
                 </button>
-                <div style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>番号は、設定の「ZoomPhone設定」で登録できます。</div>
+                <div style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>番号は、外部アプリ連携の「ZoomPhone設定」で登録できます。</div>
               </>
             )}
             {callers.map((c) => (

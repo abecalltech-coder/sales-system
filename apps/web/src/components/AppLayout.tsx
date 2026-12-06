@@ -70,8 +70,8 @@ const STANDALONE_NAV: NavItem[] = [
   { to: '/chat', label: 'チャット', icon: 'chat' },
   { to: '/memos', label: 'ノート', icon: 'memo' },
   { to: '/work-rules', label: '稼働ルール', icon: 'book' },
-  // Zoom Phone の発信番号の登録(要望: 設定タブで登録。各自の端末に保存するので全員が使える)
-  { to: '/zoom-phone', label: 'ZoomPhone設定', icon: 'phone' },
+  // 外部アプリ連携(要望: Zoom Phone の番号登録もここ。管理者の Google 連携もここ)。ZoomPhone は各自の端末に保存するので全員が使える
+  { to: '/admin/integrations', label: '外部アプリ連携', icon: 'link' },
 ];
 
 const ADMIN_NAV_GROUP: NavGroup = {
@@ -82,7 +82,6 @@ const ADMIN_NAV_GROUP: NavGroup = {
     { to: '/admin/masters', label: 'マスタ管理', icon: 'sliders' },
     { to: '/admin/toss-form', label: 'トスフォーム設定', icon: 'form' },
     { to: '/admin/apo-form', label: 'アポフォーム設定', icon: 'form' },
-    { to: '/admin/integrations', label: '連携設定', icon: 'link' },
     { to: '/admin/audit-logs', label: '操作ログ', icon: 'list' },
   ],
 };
@@ -93,7 +92,7 @@ const OPEN_GENRES_KEY = 'nav.openGenres';
 /** チャット等は全員で使うため、役職ごとのタブ表示設定に関わらず常に表示する */
 // 申込情報/明細は役職ごとのタブ表示で出し入れする(要望: 見える権限を役職ごとに設定)
 // 稼働ルールは全員が閲覧できる(要望。編集はユーザー管理の役職ごとの設定)
-const ALWAYS_VISIBLE = new Set(['/chat', '/tasks', '/memos', '/work-rules', '/zoom-phone']);
+const ALWAYS_VISIBLE = new Set(['/chat', '/tasks', '/memos', '/work-rules', '/admin/integrations']);
 
 /** チャットの未読数バッジ */
 function ChatUnreadBadge({ floating }: { floating?: boolean }) {
@@ -118,7 +117,7 @@ const PHONE_LABELS: Record<string, string> = {
   '/admin/masters': 'マスタ',
   '/admin/toss-form': 'トスフォーム',
   '/admin/apo-form': 'アポフォーム',
-  '/admin/integrations': '連携',
+  '/admin/integrations': '外部連携',
 };
 
 function PhoneTabLink({ item }: { item: NavItem }) {
