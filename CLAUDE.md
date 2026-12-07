@@ -18,7 +18,7 @@
 - 本番の TZ は Asia/Tokyo。期間計算は `apps/api/src/common/utils/period.util.ts`(JST)。
 
 ## UI の方針
-- **アポ実績・トス実績・ET実績の表は「ゆったり表示」**(`DataTable roomy`、文字13px・行の上下余白9px、`.data-table-roomy`)でそろえる(要望: ET実績が詰まりすぎ)。他の表は下記の高密度のまま。
+- **アポ実績・トス実績・ET実績の表は「ゆったり表示」**(`DataTable roomy`、文字9px・細め(font-weight 300)・行の上下余白9px、`.data-table-roomy`)でそろえる(要望: ET実績が詰まりすぎ)。他の表は下記の高密度のまま。
 - 高密度: 文字小さめ・余白を詰め、1画面に多くの情報を出す(基準 `body` 13px、一覧は `DataTable` の文字すべて 9px・行の高さは文字に合わせて最小(セル余白 上下1px・行間1.2)(セル内の入力欄も継承)、見出しは濃紺(#073763)に白文字・行の高さはET実績にそろえる(入力欄の上下余白なし))。大きな見出しや広い padding を足さない。ただしユーザーが特定の画面で「余白を増やして」と言った場合はそれに従う。
 - 表(`DataTable`)の中の文字色は黒固定(見出し以外は自由に変えられない。CSS `.data-table tbody td` で強制)。セルの自由入力(`InlineText`)は、長文(備考など)と携帯では画面下のキーボード直上に固定した入力欄+確定ボタンで編集する(セル上に大きな枠を出さない)。
 - 色・影・ボタン・モーダルは `apps/web/src/styles/global.css` のトークン/クラスを使う(`--color-*`、`.btn-primary`、`.modal-backdrop` + `.modal`、`.popover`)。色の直書きはしない。

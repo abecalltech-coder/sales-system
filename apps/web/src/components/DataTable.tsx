@@ -731,7 +731,7 @@ function DataTableGrid<T>({
   // 概算と実際の1行の高さがわずかにズレていても、数千行分積み重なると誤差が
   // 大きくなり、末尾付近でダミー行の高さと実際の内容の高さが合わずスクロール位置が
   // 毎フレーム補正されがくがくする状態になっていた)。
-  const fontSize = fontSizeProp ?? (roomy ? 13 : 9);
+  const fontSize = fontSizeProp ?? 9;
   const ESTIMATED_ROW_HEIGHT = fontSize + 18; // 実測できるまでの初期値
   const [rowHeight, setRowHeight] = useState(ESTIMATED_ROW_HEIGHT);
   const rowHeightMeasuredRef = useRef(false);
