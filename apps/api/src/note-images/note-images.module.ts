@@ -19,7 +19,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../auth/types';
 
-const OWNER_TYPES = ['MEMO', 'WORK_RULE'] as const;
+const OWNER_TYPES = ['MEMO', 'WORK_RULE', 'HP_PROJECT'] as const;
 type OwnerType = (typeof OWNER_TYPES)[number];
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 /** 1つのメモ・ルールに貼れる枚数 */
@@ -63,12 +63,19 @@ class NoteImagesService {
       if (edit && !(await this.canEditWorkRules(user))) throw new ForbiddenException('稼働ルールを編集する権限がありません');
       return;
     }
+    if (ownerType === 'HP_PROJECT') {
+      // HP制作情報は全員で共有(タブを使える人だけがAPI経由で案件IDを知る)
+      const p = await this.prisma.hpProject.findFirst({ where: { id: ownerId, deletedAt: null }, select: { id: true } });
+      if (!p) throw new NotFoundException('案件が見つかりません');
+      return;
+    }
     throw new BadRequestException('画像の貼り先が正しくありません');
   }
 
   private changed(ownerType: string, user: AuthenticatedUser) {
     // 稼働ルールは全員で見るので開いている画面にも反映する(メモは本人だけ)
-    if (ownerType === 'WORK_RULE') this.realtime.emitToAll('work-rules.updated', {});
+    if (ownerType === 'HP_PROJECT') this.realtime.emitToAll('hp-projects.updated', {});
+    else if (ownerType === 'WORK_RULE') this.realtime.emitToAll('work-rules.updated', {});
     else this.realtime.emitToUser(user.id, 'memos.updated', {});
   }
 

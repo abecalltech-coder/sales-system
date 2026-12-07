@@ -39,6 +39,7 @@ const NAV_GENRES: NavGenre[] = [
       { to: '/close-reports', label: 'クローズ結果報告', icon: 'flag' },
       { to: '/cl-calendar', label: 'CLカレンダー', icon: 'calendar' },
       { to: '/application-sheets', label: '申込情報/明細', icon: 'form' },
+      { to: '/hp-projects', label: 'HP制作情報', icon: 'document' },
     ],
   },
   {
@@ -115,6 +116,7 @@ const PHONE_LABELS: Record<string, string> = {
   '/application-sheets': '申込/明細',
   '/appointments': 'アポ実績',
   '/contracts': 'ET実績',
+  '/hp-projects': 'HP制作',
   '/admin/users': 'ユーザー',
   '/admin/organizations': '組織',
   '/admin/masters': 'マスタ',

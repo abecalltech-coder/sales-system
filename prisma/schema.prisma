@@ -1427,3 +1427,33 @@ model NoteFile {
 
   @@index([memoId])
 }
+
+// HP制作情報(要望): お客様から回収するHP掲載情報のメモ。業種ごとのテンプレート(項目の並び)から案件を作る。
+// 入力は常に自動保存。answers は項目キーごとに部分更新(同時に別の項目を直しても上書きしない)。消さない(deletedAt のみ)。
+model HpTemplate {
+  id        String    @id @default(uuid())
+  name      String
+  fields    Json      @default("[]") // [{ key, label, hint, kind? }]
+  sortOrder Int       @default(0)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model HpProject {
+  id         String    @id @default(uuid())
+  shopName   String    @default("")
+  industry   String    @default("")
+  templateId String?
+  fields     Json      @default("[]") // 作成時のテンプレート項目のコピー(後でテンプレートを直しても既存案件の項目は変わらない)
+  answers    Json      @default("{}") // { <項目キー>: 文字列 }
+  memo       String    @default("")
+  pasted     String    @default("") // 貼り付けた回収文の履歴(振り分けできなかった分も残す)
+  createdBy  String?
+  updatedBy  String?
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([deletedAt, updatedAt])
+}

@@ -8,7 +8,7 @@ import { useIsPhone } from '../lib/useIsPhone';
  * PC はファイルから選ぶかドロップ、携帯は 写真を撮る / 写真から選ぶ / ファイルから選ぶ。
  * 画像は長辺1800px程度に縮めてから送る(通信量と保存容量を抑える)。
  */
-export type NoteImageOwner = 'MEMO' | 'WORK_RULE';
+export type NoteImageOwner = 'MEMO' | 'WORK_RULE' | 'HP_PROJECT';
 
 /** 選んだ画像を縮める(貼る前の確認表示にも使う)。画像でないもの・読めないものはエラーにまとめる */
 export async function shrinkImages(files: File[]): Promise<{ images: string[]; error: string | null }> {

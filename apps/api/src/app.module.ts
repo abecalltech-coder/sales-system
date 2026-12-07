@@ -45,6 +45,7 @@ import { MemosModule } from './memos/memos.module';
 import { WorkRulesModule } from './work-rules/work-rules.module';
 import { CloseReportsModule } from './close-reports/close-reports.module';
 import { CbCasesModule } from './cb-cases/cb-cases.module';
+import { HpProjectsModule } from './hp-projects/hp-projects.module';
 import { NoteImagesModule } from './note-images/note-images.module';
 import { TalkScriptsModule } from './talk-scripts/talk-scripts.module';
 
@@ -93,6 +94,7 @@ import { TalkScriptsModule } from './talk-scripts/talk-scripts.module';
     WorkRulesModule,
     CloseReportsModule,
     CbCasesModule,
+    HpProjectsModule,
     NoteImagesModule,
     TalkScriptsModule,
     PreferencesModule,

@@ -168,6 +168,10 @@ export function useRealtimeSync() {
     const handleCbCases = () =>
       queryClient.invalidateQueries({ queryKey: ["cb-cases"] });
     s.on("cb-cases.updated", handleCbCases);
+    // HP制作情報(一覧だけ。開いている案件は入力中の内容を上書きしないよう再取得しない)
+    const handleHpProjects = () =>
+      queryClient.invalidateQueries({ queryKey: ["hp-projects"] });
+    s.on("hp-projects.updated", handleHpProjects);
     // トークスクリプト(全員で共有)
     const handleTalkScripts = () =>
       queryClient.invalidateQueries({ queryKey: ["talk-scripts"] });
@@ -192,6 +196,7 @@ export function useRealtimeSync() {
       s.off("work-rules.updated", handleWorkRules);
       s.off("close-report-config.updated", handleCloseConfig);
       s.off("cb-cases.updated", handleCbCases);
+      s.off("hp-projects.updated", handleHpProjects);
       s.off("talk-scripts.updated", handleTalkScripts);
       s.off("personal-stats.updated", handlePersonalStats);
       s.off("users.updated", handleUsers);

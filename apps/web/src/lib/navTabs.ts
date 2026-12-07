@@ -18,6 +18,7 @@ export const ALL_NAV_TABS: NavTabDef[] = [
   { key: '/close-reports', label: 'クローズ結果報告', group: '営業' },
   { key: '/cl-calendar', label: 'CLカレンダー', group: '営業' },
   { key: '/application-sheets', label: '申込情報/明細', group: '営業' },
+  { key: '/hp-projects', label: 'HP制作情報', group: '営業' },
   { key: '/deals', label: '案件管理', group: '顧客管理' },
   { key: '/cb-cases', label: 'CB管理', group: '顧客管理' },
   { key: '/summary', label: '役割別数値', group: '数値管理' },
