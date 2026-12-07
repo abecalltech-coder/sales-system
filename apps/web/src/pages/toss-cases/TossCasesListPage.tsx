@@ -616,6 +616,7 @@ export function TossCasesListPage() {
         </div>
 
         <DataTable
+          roomy
           tableKey="toss-cases"
           cellTextColor
           columns={columns}

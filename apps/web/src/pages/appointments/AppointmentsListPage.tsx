@@ -514,6 +514,7 @@ export function AppointmentsListPage() {
         </div>
 
         <DataTable
+          roomy
           tableKey="appointments"
           plainGutter
           columns={columns}

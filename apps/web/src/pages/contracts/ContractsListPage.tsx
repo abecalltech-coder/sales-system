@@ -120,6 +120,7 @@ export function ContractsListPage() {
         </div>
 
         <DataTable
+          roomy
           tableKey="et-entries"
           columns={columns}
           rowStyle={(r) => {

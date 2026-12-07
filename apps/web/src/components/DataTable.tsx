@@ -57,6 +57,8 @@ interface DataTableProps<T> {
   getRowId: (row: T) => string;
   rowStyle?: (row: T) => CSSProperties | undefined;
   fontSize?: number;
+  /** ゆったり表示(アポ実績・トス実績・ET実績で共通。文字13px・行を広めに) */
+  roomy?: boolean;
   expandedRowId?: string | null;
   renderExpanded?: (row: T) => ReactNode;
   onCellFocus?: (rowId: string, columnKey: string) => void;
@@ -625,7 +627,8 @@ function DataTableGrid<T>({
   onRowClick,
   getRowId,
   rowStyle,
-  fontSize = 9,
+  fontSize: fontSizeProp,
+  roomy = false,
   expandedRowId,
   renderExpanded,
   onCellFocus,
@@ -728,6 +731,7 @@ function DataTableGrid<T>({
   // 概算と実際の1行の高さがわずかにズレていても、数千行分積み重なると誤差が
   // 大きくなり、末尾付近でダミー行の高さと実際の内容の高さが合わずスクロール位置が
   // 毎フレーム補正されがくがくする状態になっていた)。
+  const fontSize = fontSizeProp ?? (roomy ? 13 : 9);
   const ESTIMATED_ROW_HEIGHT = fontSize + 18; // 実測できるまでの初期値
   const [rowHeight, setRowHeight] = useState(ESTIMATED_ROW_HEIGHT);
   const rowHeightMeasuredRef = useRef(false);
@@ -1679,7 +1683,7 @@ function DataTableGrid<T>({
         onScroll={onGridScroll}
         style={pageScroll ? { overflow: 'visible', outline: 'none' } : { overflow: 'auto', maxHeight: 'calc(100vh - 230px)', outline: 'none' }}
       >
-        <table className="data-table" style={{ fontSize, tableLayout: 'fixed', width: tableWidth }}>
+        <table className={roomy ? 'data-table data-table-roomy' : 'data-table'} style={{ fontSize, tableLayout: 'fixed', width: tableWidth }}>
           <colgroup>
             <col style={{ width: GUTTER_WIDTH }} />
             {columns.map((col) => (

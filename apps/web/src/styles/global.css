@@ -657,3 +657,10 @@ main button {
 .dt-no-gutter .data-table tbody tr > td:first-child {
   display: none;
 }
+
+/* ゆったり表示(要望): アポ実績・トス実績・ET実績をそろえる。文字13px、行の上下に余白 */
+.data-table.data-table-roomy tbody td {
+  padding-top: 9px;
+  padding-bottom: 9px;
+  line-height: 1.35;
+}
