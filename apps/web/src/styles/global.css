@@ -664,10 +664,3 @@ main button {
   padding-bottom: 9px;
   line-height: 1.35;
 }
-/* ゆったり表示の文字は9px・細め(要望)。太字にしたセルだけ太く */
-.data-table.data-table-roomy tbody td {
-  font-weight: 300;
-}
-.data-table.data-table-roomy tbody td .inline-select-colored {
-  font-weight: var(--cell-font-weight, 400) !important;
-}
