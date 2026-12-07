@@ -27,6 +27,8 @@ interface HpField {
   key: string;
   label: string;
   hint: string;
+  /** 入力欄に薄く出す記入例 */
+  example: string;
 }
 
 /** テンプレートの項目を整える(キーが無ければ振る。ラベルが空の行は捨てる) */
@@ -40,7 +42,7 @@ const cleanFields = (raw: unknown): HpField[] => {
     let key = String((f as HpField)?.key ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
     if (!key || seen.has(key)) key = `f${Math.random().toString(36).slice(2, 10)}`;
     seen.add(key);
-    out.push({ key, label, hint: String((f as HpField)?.hint ?? '').slice(0, 1000) });
+    out.push({ key, label, hint: String((f as HpField)?.hint ?? '').slice(0, 1000), example: String((f as HpField)?.example ?? '').slice(0, 1000) });
   }
   return out;
 };

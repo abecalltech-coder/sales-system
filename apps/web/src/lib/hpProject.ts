@@ -3,6 +3,8 @@ export interface HpField {
   key: string;
   label: string;
   hint: string;
+  /** 入力欄に薄く出す記入例 */
+  example?: string;
 }
 
 /** 項目名の照合用: 全角半角・空白・記号の違いを無視する */
@@ -19,6 +21,7 @@ export function buildRequestText(industry: string, shopName: string, fields: HpF
   for (const f of fields) {
     lines.push(`■${f.label}`);
     if (f.hint) lines.push(`(${f.hint})`);
+    if (f.example) lines.push(`(${f.example})`);
     lines.push('→');
     lines.push('');
   }
@@ -33,7 +36,7 @@ export function buildRequestText(industry: string, shopName: string, fields: HpF
  */
 export function parseCollected(text: string, fields: HpField[]): { found: Record<string, string>; rest: string } {
   const byNorm = new Map(fields.map((f) => [norm(f.label), f.key]));
-  const hints = new Set(fields.map((f) => norm(`(${f.hint})`)).filter((h) => h.length > 0));
+  const hints = new Set(fields.flatMap((f) => [norm(f.hint), norm(f.example ?? '')]).filter((h) => h.length > 0));
   const found: Record<string, string[]> = {};
   const rest: string[] = [];
   let current: string | null = null;

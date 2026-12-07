@@ -367,7 +367,7 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
               {(answers[f.key] ?? '').trim() ? <span style={{ color: 'var(--color-success)', marginLeft: 6, fontSize: 11 }}>✓</span> : <span style={{ color: 'var(--color-warning)', marginLeft: 6, fontSize: 11 }}>未入力</span>}
             </div>
             {f.hint && <div style={{ fontSize: 11, color: 'var(--color-text-faint)', marginBottom: 3 }}>{f.hint}</div>}
-            <AutoTextarea value={answers[f.key] ?? ''} onChange={(v) => setAnswer(f.key, v)} style={input} />
+            <AutoTextarea value={answers[f.key] ?? ''} onChange={(v) => setAnswer(f.key, v)} placeholder={f.example} style={input} />
           </div>
         ))}
         {fields.length === 0 && <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>この業種には項目がありません。「業種を管理」で項目を追加してください。</p>}
@@ -413,7 +413,7 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
 }
 
 /** 入力に合わせて高さが伸びる入力欄 */
-function AutoTextarea({ value, onChange, style, minRows = 2 }: { value: string; onChange: (v: string) => void; style?: React.CSSProperties; minRows?: number }) {
+function AutoTextarea({ value, onChange, style, minRows = 2, placeholder }: { value: string; onChange: (v: string) => void; style?: React.CSSProperties; minRows?: number; placeholder?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -421,7 +421,7 @@ function AutoTextarea({ value, onChange, style, minRows = 2 }: { value: string; 
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
-  return <textarea ref={ref} value={value} rows={minRows} onChange={(e) => onChange(e.target.value)} style={{ ...style, resize: 'none', overflow: 'hidden', display: 'block' }} />;
+  return <textarea ref={ref} value={value} rows={minRows} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} style={{ ...style, resize: 'none', overflow: 'hidden', display: 'block' }} />;
 }
 
 // ------------------------------------------------------------ 業種テンプレートの管理
@@ -531,7 +531,7 @@ function TemplateEditor({ template, onDeleted }: { template: Template; onDeleted
     touch();
   };
   const addField = () => {
-    setFields((fs) => [...fs, { key: `f${Math.random().toString(36).slice(2, 10)}`, label: '', hint: '' }]);
+    setFields((fs) => [...fs, { key: `f${Math.random().toString(36).slice(2, 10)}`, label: '', hint: '', example: '' }]);
     touch();
   };
   const removeTemplate = async () => {
@@ -556,7 +556,8 @@ function TemplateEditor({ template, onDeleted }: { template: Template; onDeleted
             <button onClick={() => move(i, 1)} aria-label="下へ">↓</button>
             <button onClick={() => remove(i)} style={{ color: 'var(--color-danger)' }} aria-label="削除">✕</button>
           </div>
-          <input value={f.hint} placeholder="説明(お客様への依頼文に入ります)" onChange={(e) => update(i, { hint: e.target.value })} style={{ ...inp, fontSize: isPhone ? 13 : 12 }} />
+          <input value={f.hint} placeholder="説明(お客様への依頼文に入ります)" onChange={(e) => update(i, { hint: e.target.value })} style={{ ...inp, fontSize: isPhone ? 13 : 12, marginBottom: 4 }} />
+          <input value={f.example ?? ''} placeholder="記入例(入力欄に薄く表示。例：03-1234-5678)" onChange={(e) => update(i, { example: e.target.value })} style={{ ...inp, fontSize: isPhone ? 13 : 12 }} />
         </div>
       ))}
       <button onClick={addField}>＋ 項目を追加</button>
