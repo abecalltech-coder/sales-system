@@ -77,15 +77,15 @@ export function computeApSummary(days: string[], today: string, g: DayGetter) {
   return { workMin, workedDays, restDays, stats };
 }
 
-// ---- 通過の流れ(コール数 → 有効数 → 接触 → アプローチ → 主旨 → テスクロ → デモサイト → クロージング → 電気 → トスアップ → アポイント) ----
+// ---- 通過の流れ(コール数 → 有効数 → アプローチ → オーナー接触 → 主旨 → テスクロ → デモサイト → クロージング → 電気 → トスアップ → アポイント) ----
 // 各項目は「その段階まで進んだ(通過した)数」。率は一つ前の項目に対する通過率。
 
 /** 日々の入力欄(実績の入力の並び)。最後のトス・アポは実績列(PLAN_METRICS)で入力する */
 export const ENTRY_ITEMS = [
   { key: 'CALLS', label: 'コール数', short: 'コール' },
   { key: 'VALID', label: '有効数', short: '有効' },
-  { key: 'CONTACT', label: 'オーナー接触数', short: '接触' },
   { key: 'APPROACH_NG', label: 'アプローチ', short: 'アプ' },
+  { key: 'CONTACT', label: 'オーナー接触数', short: '接触' },
   { key: 'SHUSHI_NG', label: '主旨', short: '主旨' },
   { key: 'TESCRO_NG', label: 'テスクロ', short: 'テス' },
   { key: 'DEMO_NG', label: 'デモサイト', short: 'デモ' },
@@ -98,7 +98,7 @@ export const FUNNEL = [
   { key: 'APPOINTMENT', label: 'アポイント', short: 'アポ' },
 ] as const;
 /** i 番目の率 = FUNNEL[i+1] ÷ FUNNEL[i] */
-export const FUNNEL_RATE_LABELS = ['有効率', 'オーナー接触率', 'アプローチ通過率', '主旨通過率', 'テスクロ通過率', 'デモサイト通過率', 'クロージング通過率', '電気通過率', 'トスアップ率', 'アポイント率'];
+export const FUNNEL_RATE_LABELS = ['有効率', 'アプローチ通過率', 'オーナー接触率', '主旨通過率', 'テスクロ通過率', 'デモサイト通過率', 'クロージング通過率', '電気通過率', 'トスアップ率', 'アポイント率'];
 
 /** 通過率の見方: デイリー(今日) / 週間(今週=日曜始まり、今日まで) / 累計(月初〜今日) */
 export type PassMode = 'day' | 'week' | 'cum';
@@ -125,5 +125,5 @@ export function computePass(days: string[], today: string, g: DayGetter, mode: P
   }
   const cum = FUNNEL.map((f) => sum(target, (d) => g.value(d, f.key)));
   const rates = cum.map((v, i) => (i === 0 ? null : ratioOf(v, cum[i - 1])));
-  return { cum, rates };
+  return { cum, rates, target };
 }

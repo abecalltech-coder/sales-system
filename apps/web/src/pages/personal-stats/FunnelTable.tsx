@@ -34,15 +34,25 @@ export function FunnelTable({
   // 指標の入力中の値(保存は入力欄を離れたとき)
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   useEffect(() => setDrafts({}), [benchmarks.join(',')]);
-  const benchOf = (i: number) => benchmarks[i] ?? null;
+  // 指標は「1日の目標件数」。デイリーだけ手打ちし、週間・累計は 1日の目標 × 稼働日数 を自動で出す(要望)
+  const workedDays = (() => {
+    const worked = f.target.filter((d) => getter.value(d, 'WORK_MINUTES') > 0).length;
+    return worked > 0 ? worked : f.target.filter((d) => getter.value(d, 'CALLS') > 0).length;
+  })();
+  const multiplier = mode === 'day' ? 1 : workedDays;
+  const rawBench = (i: number) => benchmarks[i] ?? null;
+  const benchOf = (i: number) => {
+    const v = rawBench(i);
+    return v == null ? null : mode === 'day' ? v : Math.round(v * multiplier * 10) / 10;
+  };
   const saveBenchmark = async (i: number) => {
     const typed = drafts[i];
     if (typed === undefined) return;
     const clearOne = () => setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => Number(k) !== i)));
     const value = typed.trim() === '' ? null : Number(typed);
     if (value != null && (!Number.isFinite(value) || value < 0)) return clearOne();
-    if ((benchOf(i) ?? null) === value) return clearOne();
-    const next = FUNNEL.map((_, k) => (k === i ? value : benchOf(k)));
+    if ((rawBench(i) ?? null) === value) return clearOne();
+    const next = FUNNEL.map((_, k) => (k === i ? value : rawBench(k)));
     try {
       const saved = await api.put<(number | null)[]>('/personal-stats/benchmarks', { values: next });
       queryClient.setQueryData(['personal-stats', 'benchmarks'], saved);
@@ -73,12 +83,12 @@ export function FunnelTable({
   };
 
   const benchInput = (i: number, width: number) =>
-    canEditBenchmarks ? (
+    canEditBenchmarks && mode === 'day' ? (
       <input
         type="number"
         step="1"
         min={0}
-        value={drafts[i] ?? (benchOf(i) == null ? '' : String(benchOf(i)))}
+        value={drafts[i] ?? (rawBench(i) == null ? '' : String(rawBench(i)))}
         onChange={(e) => setDrafts((d) => ({ ...d, [i]: e.target.value }))}
         onBlur={() => saveBenchmark(i)}
         onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
@@ -115,7 +125,7 @@ export function FunnelTable({
   );
   const note = (
     <div style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.6, textAlign: 'center' }}>
-      {mode === 'day' ? '今日' : mode === 'week' ? '今週(日曜〜今日)' : '月初〜今日'}の通過数。率は一つ前の項目に対する通過率。指標は1日の目標件数で、指標の%は自動。指標比は 通過率 ÷ 指標の% です(100%以上で達成)。
+      {mode === 'day' ? '今日' : mode === 'week' ? '今週(日曜〜今日)' : '月初〜今日'}の通過数。率は一つ前の項目に対する通過率。指標は1日の目標件数(デイリーだけ手打ち。週間・累計は 1日の目標 × 稼働日数 で自動)で、指標の%は自動。指標比は 通過率 ÷ 指標の% です(100%以上で達成)。
     </div>
   );
 
@@ -182,7 +192,7 @@ export function FunnelTable({
               <th style={th}>項目</th>
               <th style={th}>通過数</th>
               <th style={th}>通過率(一つ前に対して)</th>
-              <th style={{ ...th, color: 'var(--color-accent)' }}>指標(数字){canEditBenchmarks ? ' 管理者が入力' : ''}</th>
+              <th style={{ ...th, color: 'var(--color-accent)' }}>指標(数字){canEditBenchmarks && mode === 'day' ? ' 管理者が入力' : mode === 'day' ? '' : ` ×稼働${workedDays}日`}</th>
               <th style={{ ...th, color: 'var(--color-accent)' }}>指標(%)</th>
               <th style={th}>指標比</th>
             </tr>
