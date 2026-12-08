@@ -290,10 +290,10 @@ export function AppointerSheet({
   const funnelCol = (f: (typeof ENTRY_ITEMS)[number]): Column<SheetRow> => ({
     key: f.key,
     label: f.label,
-    width: isPhone ? 42 : 58,
+    width: isPhone ? 46 : 58,
     locked: true,
     group: isPhone ? undefined : { key: 'funnel', label: '日々の入力(件数)', background: 'var(--color-subtle)' },
-    renderHeader: () => <span style={{ fontWeight: 700, whiteSpace: 'normal', lineHeight: 1.15 }}>{isPhone ? f.short : f.label}</span>,
+    renderHeader: () => <span style={{ fontWeight: 700, whiteSpace: 'normal', lineHeight: 1.15 }}>{f.label}</span>,
     render: (r) => {
       if (r.kind !== 'day') {
         if (r.days.every((d) => d > today)) return <span data-cell-readonly />;
@@ -339,7 +339,7 @@ export function AppointerSheet({
   };
 
   const table = (
-    <div className="ps-center">
+    <div className="ps-center" style={isPhone ? { overflowX: 'auto' } : undefined}>
     <DataTable
       columns={columns}
       rows={rows}
