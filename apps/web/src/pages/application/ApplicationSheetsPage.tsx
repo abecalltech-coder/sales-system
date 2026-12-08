@@ -382,7 +382,7 @@ function SheetEditor({
           </SectionBox>
 
           <SectionBox title="承認情報">
-            <ApprovalFields approval={d.data.approval ?? {}} plan={(d.data.juryoList[0] ?? d.data.doryokuList[0])?.plan ?? ''} onChange={changeApproval} />
+            <ApprovalFields approval={d.data.approval ?? {}} onChange={changeApproval} />
           </SectionBox>
 
           {electricTypes.map((t) => {
@@ -465,31 +465,11 @@ function SheetEditor({
 }
 
 /**
- * 承認情報(要望): 申込情報の下。供給管理費/相対は今までの選択肢(クローズ報告の獲得プランに合わせたもの。合うルールが無ければ手入力)、
- * ほかはチェックを入れると「有」。解約金補填・キャッシュバックは金額(円・3桁区切り)も入れる。入力内容はそのまま保存され、見返せる。
+ * 承認情報(要望): 申込情報の下。チェックを入れると「有」。解約金補填・キャッシュバックは金額(円・3桁区切り)も入れる。入力内容はそのまま保存され、見返せる。
  */
-function ApprovalFields({ approval, plan, onChange }: { approval: Section; plan: string; onChange: (patch: Section) => void }) {
-  const { data: config } = useCloseReportConfig();
-  const fees = config ? feeOptions(config, plan) : null;
-  const fee = approval.mgmtFee ?? '';
+function ApprovalFields({ approval, onChange }: { approval: Section; onChange: (patch: Section) => void }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <label style={{ display: 'grid', gridTemplateColumns: '128px minmax(0, 1fr)', alignItems: 'center', gap: 6, padding: '3px 0', fontWeight: 700 }}>
-        <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>供給管理費/相対</span>
-        {fees ? (
-          <select value={fee} onChange={(e) => onChange({ mgmtFee: e.target.value })} style={{ fontSize: 13 }}>
-            <option value="">選択</option>
-            {fee && !fees.includes(fee) && <option value={fee}>{fee}</option>}
-            {fees.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <AutoText value={fee} onChange={(v) => onChange({ mgmtFee: v })} placeholder={plan ? undefined : '申し込みプランを選ぶと選択肢が出ます'} />
-        )}
-      </label>
       {APPROVAL_ITEMS.map((it) => {
         const on = approval[it.key] === '1';
         return (
@@ -629,6 +609,24 @@ function PlanSelect({ value, onChange }: { value: string; onChange: (v: string) 
   );
 }
 
+/** 供給管理費/相対。選択肢はその契約の申し込みプランに合うもの(クローズ報告の設定)。合うルールが無ければ手入力 */
+function FeeSelect({ value, plan, onChange }: { value: string; plan: string; onChange: (v: string) => void }) {
+  const { data: config } = useCloseReportConfig();
+  const fees = config ? feeOptions(config, plan) : null;
+  if (!fees) return <AutoText value={value} onChange={onChange} placeholder={plan ? undefined : '申し込みプランを選ぶと選択肢が出ます'} />;
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} style={{ fontSize: 13, minWidth: 0, width: '100%' }}>
+      <option value="">選択</option>
+      {value && !fees.includes(value) && <option value={value}>{value}</option>}
+      {fees.map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function FieldInput({ f, values, onChange }: { f: FieldDef; values: Section; onChange: (patch: Section) => void }) {
   const v = values[f.key] ?? '';
   const set = (val: string) => onChange({ [f.key]: val });
@@ -645,6 +643,7 @@ function FieldInput({ f, values, onChange }: { f: FieldDef; values: Section; onC
     );
   }
   if (f.kind === 'planSelect') return <PlanSelect value={v} onChange={set} />;
+  if (f.kind === 'feeSelect') return <FeeSelect value={v} plan={values.plan ?? ''} onChange={set} />;
   if (f.kind === 'zipAddress') return <ZipAddress zip={values[`${f.key}Zip`] ?? ''} address={v} onChange={(zip, address) => onChange({ [`${f.key}Zip`]: zip, [f.key]: address })} />;
   const unit = f.kind === 'yen' ? '円' : f.kind === 'kwh' ? 'kwh' : f.kind === 'percent' ? '%' : null;
   // 生年月日・明細月は「/」、料金は「,」を自動で入れる(要望)

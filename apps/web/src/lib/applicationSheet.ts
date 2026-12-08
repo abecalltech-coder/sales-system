@@ -3,7 +3,7 @@
  * テキストの並び・見出し・記号はいただいた書式どおり(「/」のある項目はプルダウン)。
  */
 
-export type FieldKind = 'text' | 'select' | 'planSelect' | 'zipAddress' | 'yen' | 'kwh' | 'percent';
+export type FieldKind = 'text' | 'select' | 'planSelect' | 'feeSelect' | 'zipAddress' | 'yen' | 'kwh' | 'percent';
 
 export interface FieldDef {
   key: string;
@@ -86,6 +86,8 @@ const ELECTRIC_COMMON: FieldDef[] = [
 
 export const JURYO_FIELDS: FieldDef[] = [
   ...ELECTRIC_COMMON,
+  // 供給管理費/相対は従量だけ(動力は無し)。選択肢はクローズ報告の獲得プランに合わせる(要望。全体コピーには出さない)
+  { key: 'mgmtFee', label: '供給管理費/相対', kind: 'feeSelect', layout: 'solo', noCopyLine: true },
   { key: 'paperBill', label: '紙明細', kind: 'select', options: ['なし', 'あり'] },
   { key: 'billMonth', label: '明細月', format: 'month', placeholder: '例: 2026/09' },
   { key: 'charge', label: '料金', kind: 'yen' },
@@ -159,21 +161,25 @@ export function normalizeSheetData(raw: Partial<SheetData> | null | undefined): 
   };
   const juryoList = list('juryo');
   const doryokuList = list('doryoku');
-  // 供給管理費は承認情報へ移動(要望)。以前の保存データは最初の契約の値を引き継ぎ、契約側からは外す。
+  // 供給管理費/相対は従量の入力に戻した(動力は無し)。承認情報へ移していた間に保存した値は、最初の従量契約へ戻す。
   // プラン・キャンペーンは従量・動力ごとの入力に戻した(要望)。申込情報へ移していた間に保存した値は、プランが空の契約へ戻す
   const { plan: appPlan, campaign: appCampaign, ...application } = { ...(d.application ?? {}) } as Section;
   const approval: Section = { ...(d.approval ?? {}) };
-  const fix = (arr: Section[]) =>
-    arr.map((c) => {
-      if (c.mgmtFee && !approval.mgmtFee) approval.mgmtFee = c.mgmtFee;
-      const { mgmtFee: _m, ...rest } = c;
+  const { mgmtFee: approvalFee, ...approvalRest } = approval;
+  const fix = (arr: Section[], keepFee: boolean) =>
+    arr.map((c, i) => {
+      const { mgmtFee: ownFee, ...rest } = c;
+      if (keepFee) {
+        const fee = ownFee || (i === 0 ? approvalFee : '');
+        if (fee) rest.mgmtFee = fee;
+      }
       if (!rest.plan && appPlan) {
         rest.plan = appPlan;
         if (!rest.campaign && appCampaign) rest.campaign = appCampaign;
       }
       return rest;
     });
-  return { application, hasContact: !!d.hasContact, contact: d.contact ?? {}, approval, juryoList: fix(juryoList), doryokuList: fix(doryokuList) };
+  return { application, hasContact: !!d.hasContact, contact: d.contact ?? {}, approval: approvalRest, juryoList: fix(juryoList, true), doryokuList: fix(doryokuList, false) };
 }
 
 /** 郵便番号は「123-4567」に整える */
