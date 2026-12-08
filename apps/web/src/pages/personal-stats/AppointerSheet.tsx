@@ -339,7 +339,11 @@ export function AppointerSheet({
   };
 
   const table = (
-    <div className="ps-center" style={isPhone ? { overflowX: 'auto' } : undefined}>
+    <div
+      className="ps-center"
+      // スマホ: 横にスライドさせる。表の枠が列の合計より狭いと、右の列だけ背景が抜けてグレーに見える(要望)ため、列の合計幅を最小幅にする
+      style={isPhone ? ({ overflowX: 'auto', '--ps-table-min': `${columns.reduce((a, c) => a + (c.width ?? 100), 0) + 40}px` } as React.CSSProperties) : undefined}
+    >
     <DataTable
       columns={columns}
       rows={rows}

@@ -649,6 +649,9 @@ main button {
   text-align: center;
   vertical-align: middle; /* 要望: 高さも真ん中揃え */
 }
+.ps-center .data-table {
+  min-width: var(--ps-table-min, 0);
+}
 .ps-center .data-table select {
   text-align-last: center;
 }
