@@ -38,7 +38,7 @@ const FIXED_SHARED_REASON: Record<string, string> = {
 
 const DEALS_TAB = '案件管理';
 // カテゴリ一覧以外の特殊タブ(案件管理のプルダウン、商材・流入元の閲覧、自動作成テンプレートの編集)
-const EXTRA_TAB_TITLES = [DEALS_TAB, '商材・流入元', 'アポ詳細FMT', 'クローズ報告'];
+const EXTRA_TAB_TITLES = [DEALS_TAB, '商材・流入元', 'アポ詳細FMT', 'クローズ報告', 'CB管理'];
 
 /** マスタ管理での項目(カード)の並び順を保存する(=一覧の行の色の優先順) */
 function useSaveCardOrder() {
@@ -155,6 +155,7 @@ export function MastersAdminPage() {
         {currentTitle === '商材・流入元' && <ProductsAndSources />}
         {currentTitle === 'アポ詳細FMT' && <TemplateEditors />}
         {currentTitle === 'クローズ報告' && <CloseReportConfigEditor />}
+        {currentTitle === 'CB管理' && <CbColorEditor />}
       </div>
     </AppLayout>
   );
@@ -575,6 +576,55 @@ function TemplateEditors() {
         title="アポ詳細FMT: 訪問用(撮＆訪 / HP＆訪 / 電気フック)"
         description="商談形式が HPZOOM 以外のときのアポ詳細(備考)の雛形です。"
       />
+    </div>
+  );
+}
+
+/** CB管理の行の色(要望): ステータスごとに行の塗りつぶし色を決める。「なし」で色を外す(申請済みだけ未設定ならグレー) */
+function CbColorEditor() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({ queryKey: ['cb-cases', 'colors'], queryFn: () => api.get<{ value: Record<string, string> | null }>('/cb-cases/colors') });
+  const colors = data?.value ?? {};
+  const save = useMutation({
+    mutationFn: (value: Record<string, string>) => api.put('/cb-cases/colors', { value }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['cb-cases'] }),
+  });
+  const statuses = ['MC待ち', 'MC済み', '情報回収中', '申請済み'];
+  return (
+    <div style={{ border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: 14, background: 'var(--color-surface)', maxWidth: 520 }}>
+      <h2 style={{ fontSize: 15, marginBottom: 6 }}>行の色(ステータスごと)</h2>
+      <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 10, lineHeight: 1.6 }}>
+        CB管理の一覧で、ステータスが同じ行をこの色で塗ります。色を選ぶとすぐ保存されます。
+      </p>
+      {statuses.map((st) => {
+        const c = colors[st];
+        return (
+          <div key={st} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', fontSize: 13 }}>
+            <span style={{ width: 90 }}>{st}</span>
+            <input
+              key={c ?? 'none'}
+              type="color"
+              defaultValue={c ?? '#ffffff'}
+              ref={(el) => {
+                if (el) el.onchange = () => save.mutate({ ...colors, [st]: el.value });
+              }}
+              style={{ width: 28, height: 24, padding: 0 }}
+            />
+            <span style={{ width: 70, fontSize: 11, color: 'var(--color-text-faint)' }}>{c ?? '色なし'}</span>
+            {c && (
+              <button
+                onClick={() => {
+                  const { [st]: _removed, ...rest } = colors;
+                  save.mutate(rest);
+                }}
+              >
+                なし
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {save.isError && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>保存に失敗しました</p>}
     </div>
   );
 }

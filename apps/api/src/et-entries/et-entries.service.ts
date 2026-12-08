@@ -7,11 +7,10 @@ import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/ut
 
 const POINT_KEY = '地点番号';
 
-/** 解約金補填の列 → CB管理の区分(要望: 金額が入っていたらCB管理に案件を自動作成) */
-const CB_SOURCES = [
-  { column: '解約金補填（既契約）＋CB', kind: 'existing', category: '既契約違約金' },
-  { column: '解約金補填（エネパル）', kind: 'enepal', category: 'エネパル違約金' },
-] as const;
+/** 解約金補填の列 → CB管理の区分(要望: 既契約の金額だけ自動作成。エネパルは反映しない) */
+const CB_SOURCE = { column: '解約金補填（既契約）＋CB', category: '既契約違約金' } as const;
+/** 備考の内訳(自動)の目印。これで始まる備考だけ自動で書き直し、人が書いた備考は残す */
+const MEMO_MARK = '【内訳】';
 
 /** "¥12,000" "12000円" "１２，０００" → 12000。数字が無い・0以下は null */
 function parseYen(v: unknown): number | null {
@@ -59,53 +58,98 @@ export class EtEntriesService {
   }
 
   /**
-   * ET実績の解約金補填(既契約+CB / エネパル)に金額がある行を、CB管理の案件にする(要望)。
-   * 1行1区分につき1案件(sourceKey)。すでにある案件は、人が直した値(ステータス・備考・入っている項目)を残し、
-   * 空の項目とCB金額だけ ET実績に合わせる。金額が消えても案件は消さない。
+   * ET実績の解約金補填(既契約+CB)に金額がある行を、CB管理の案件にする(要望)。
+   * 同じ案件名(店舗名)は1行にまとめ、CB金額は合計、備考に内訳(いくらが×何個。料金が別なら別の行で×1)を出す。
+   * 1店舗1案件(sourceKey=et:<月>:<店舗名>)。すでにある案件は人が直した値を残し、CB金額と自動の内訳だけ合わせる。
+   * 以前の「1行1案件」(et:<行ID>:existing)の案件は、同じ店舗のものを1つに寄せる。金額が消えても案件は消さない。
    */
   private async syncCbCases(rows: { id: string; periodMonth: string; values: unknown }[], userId: string) {
     let touched = 0;
+    const done = new Set<string>();
     for (const r of rows) {
-      const v = r.values as Record<string, unknown>;
-      for (const src of CB_SOURCES) {
-        const amount = parseYen(v[src.column]);
-        if (!amount) continue;
-        const sourceKey = `et:${r.id}:${src.kind}`;
-        const caseName = String(v['店舗名'] ?? '').trim();
-        const applicationNo = String(v['申込番号'] ?? '').trim();
-        const contractDate = parseDay(v['重説OK日'], r.periodMonth) ?? parseDay(v['ET日'], r.periodMonth);
-        const mcDate = parseDay(v['MCOK日'], r.periodMonth);
-        const existing = await this.prisma.cbCase.findUnique({ where: { sourceKey } });
-        if (!existing) {
-          await this.prisma.cbCase.create({
-            data: {
-              sourceKey,
-              caseName,
-              applicationNo,
-              category: src.category,
-              contractDate,
-              mcDate,
-              cbAmount: amount,
-              status: mcDate ? 'MC済み' : 'MC待ち',
-              memo: `ET実績の「${src.column}」から自動作成`,
-              createdBy: userId,
-              updatedBy: userId,
-            },
-          });
+      const store = String((r.values as Record<string, unknown>)['店舗名'] ?? '').trim();
+      const norm = normStore(store);
+      if (!norm) continue;
+      const sourceKey = `et:${r.periodMonth}:${norm}`;
+      if (done.has(sourceKey)) continue;
+      done.add(sourceKey);
+
+      // 同じ月・同じ店舗名の行をすべて見て合計する
+      const sameStore = (
+        await this.prisma.etEntry.findMany({ where: { periodMonth: r.periodMonth, deletedAt: null } })
+      ).filter((e) => normStore(String((e.values as Record<string, unknown>)['店舗名'] ?? '')) === norm);
+      const amounts = sameStore.map((e) => parseYen((e.values as Record<string, unknown>)[CB_SOURCE.column])).filter((n): n is number => !!n);
+      if (amounts.length === 0) continue;
+      const total = amounts.reduce((a, b) => a + b, 0);
+      const counts = new Map<number, number>();
+      for (const n of amounts) counts.set(n, (counts.get(n) ?? 0) + 1);
+      const breakdown = `${MEMO_MARK}${[...counts.entries()].sort((a, b) => b[0] - a[0]).map(([n, c]) => `${n.toLocaleString('ja-JP')}円×${c}`).join(' / ')}`;
+
+      const pick = (key: string) => sameStore.map((e) => String((e.values as Record<string, unknown>)[key] ?? '').trim()).find((v) => v) ?? '';
+      const applicationNo = pick('申込番号');
+      const department = pick('部署');
+      const closer = pick('CL');
+      const contractDate = sameStore.map((e) => parseDay((e.values as Record<string, unknown>)['重説OK日'], r.periodMonth) ?? parseDay((e.values as Record<string, unknown>)['ET日'], r.periodMonth)).find((d) => d) ?? null;
+      const mcDate = sameStore.map((e) => parseDay((e.values as Record<string, unknown>)['MCOK日'], r.periodMonth)).find((d) => d) ?? null;
+
+      let existing = await this.prisma.cbCase.findUnique({ where: { sourceKey } });
+      if (!existing) {
+        // 以前の1行1案件(et:<行ID>:existing)を寄せる。1つ目を引き継ぎ、残りは一覧から外す
+        const old = await this.prisma.cbCase.findMany({
+          where: { sourceKey: { in: sameStore.map((e) => `et:${e.id}:existing`) } },
+          orderBy: { createdAt: 'asc' },
+        });
+        const alive = old.filter((o) => !o.deletedAt);
+        if (alive.length > 0) {
+          const [first, ...others] = alive;
+          existing = await this.prisma.cbCase.update({ where: { id: first.id }, data: { sourceKey } });
+          if (others.length > 0) {
+            await this.prisma.cbCase.updateMany({
+              where: { id: { in: others.map((o) => o.id) } },
+              data: { deletedAt: new Date(), sourceKey: null, updatedBy: userId },
+            });
+          }
           touched += 1;
-          continue;
+        } else if (old.length > 0) {
+          continue; // 人が削除した案件は作り直さない
         }
-        if (existing.deletedAt) continue; // 人が削除した案件は作り直さない
-        const data: Prisma.CbCaseUpdateInput = {};
-        if (existing.cbAmount !== amount) data.cbAmount = amount;
-        if (!existing.caseName && caseName) data.caseName = caseName;
-        if (!existing.applicationNo && applicationNo) data.applicationNo = applicationNo;
-        if (!existing.contractDate && contractDate) data.contractDate = contractDate;
-        if (!existing.mcDate && mcDate) data.mcDate = mcDate;
-        if (Object.keys(data).length > 0) {
-          await this.prisma.cbCase.update({ where: { id: existing.id }, data: { ...data, updatedBy: userId, version: { increment: 1 } } });
-          touched += 1;
-        }
+      }
+      if (!existing) {
+        await this.prisma.cbCase.create({
+          data: {
+            sourceKey,
+            caseName: store,
+            applicationNo,
+            category: CB_SOURCE.category,
+            contractDate,
+            mcDate,
+            cbAmount: total,
+            status: mcDate ? 'MC済み' : 'MC待ち',
+            department: department || null,
+            closer: closer || null,
+            memo: breakdown,
+            createdBy: userId,
+            updatedBy: userId,
+          },
+        });
+        touched += 1;
+        continue;
+      }
+      if (existing.deletedAt) continue; // 人が削除した案件は作り直さない
+      const data: Prisma.CbCaseUpdateInput = {};
+      if (existing.cbAmount !== total) data.cbAmount = total;
+      if (!existing.memo || existing.memo.startsWith(MEMO_MARK)) {
+        if (existing.memo !== breakdown) data.memo = breakdown;
+      }
+      if (!existing.caseName && store) data.caseName = store;
+      if (!existing.applicationNo && applicationNo) data.applicationNo = applicationNo;
+      if (!existing.contractDate && contractDate) data.contractDate = contractDate;
+      if (!existing.mcDate && mcDate) data.mcDate = mcDate;
+      if (!existing.department && department) data.department = department;
+      if (!existing.closer && closer) data.closer = closer;
+      if (Object.keys(data).length > 0) {
+        await this.prisma.cbCase.update({ where: { id: existing.id }, data: { ...data, updatedBy: userId, version: { increment: 1 } } });
+        touched += 1;
       }
     }
     if (touched > 0) this.realtime.emitToAll('cb-cases.updated', {});
@@ -224,7 +268,7 @@ export class EtEntriesService {
       await this.prisma.etEntry.updateMany({ where: { id: { in: leftover } }, data: { deletedAt: new Date(), updatedBy: userId } });
     }
     this.realtime.emitToAll('et-entries.updated', { periodMonth });
-    const cbCases = await this.syncCbCases(touchedRows, userId);
+    const cbCases = await this.syncCbCases([...touchedRows, ...existing.filter((e) => !used.has(e.id)).map((e) => ({ id: e.id, periodMonth, values: e.values }))], userId);
     // 案件管理へも自動反映(要望)
     this.dealSync.request(periodMonth, touchedRows.map((r) => r.id));
     return { created, updated, removed: leftover.length, skipped, excluded, cbCases };

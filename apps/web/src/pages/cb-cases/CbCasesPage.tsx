@@ -6,6 +6,7 @@ import { InlineFlexDate, InlineNumber, InlineSelect, InlineText } from '../../co
 import { useIsPhone } from '../../lib/useIsPhone';
 import { useBatchedRowSave } from '../../lib/useBatchedRowSave';
 import { api, ApiError } from '../../lib/api';
+import { useStatuses } from '../../hooks/useApi';
 
 /** ステータスの選択肢(要望) */
 const CB_STATUSES = ['MC待ち', 'MC済み', '情報回収中', '申請済み'];
@@ -22,11 +23,13 @@ interface CbCase {
   cbAmount: number | null;
   status: string | null;
   memo: string;
+  department: string | null;
+  closer: string | null;
   version: number;
   createdAt: string;
 }
 
-type Patch = Partial<Pick<CbCase, 'caseName' | 'applicationNo' | 'category' | 'contractDate' | 'mcDate' | 'cbAmount' | 'status' | 'memo'>>;
+type Patch = Partial<Pick<CbCase, 'caseName' | 'applicationNo' | 'category' | 'contractDate' | 'mcDate' | 'cbAmount' | 'status' | 'memo' | 'department' | 'closer'>>;
 
 /** "YYYY-MM-DD" ⇔ 一覧の日付部品(ISO)。日付だけを扱うので端末の日付で変換する */
 const dateToIso = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toISOString() : null);
@@ -36,6 +39,8 @@ const isoToDate = (iso: string | null) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const fmtDate = (d: string | null) => (d ? `${Number(d.slice(0, 4))}/${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
+/** 現在の値が選択肢に無い(ET実績から入った表記など)ときも表示できるよう選択肢へ足す */
+const withCurrent = (names: string[], cur: string | null) => [...new Set([...names, ...(cur ? [cur] : [])])].map((n) => ({ id: n, label: n }));
 const fmtYen = (n: number | null) => (n == null ? '' : `${n.toLocaleString('ja-JP')}円`);
 
 /**
@@ -49,17 +54,30 @@ export function CbCasesPage() {
   const { data, isLoading } = useQuery({ queryKey: ['cb-cases'], queryFn: () => api.get<CbCase[]>('/cb-cases') });
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [closerFilter, setCloserFilter] = useState('');
+  const { data: deptMaster } = useStatuses('DEPARTMENT_BRANCH');
+  const { data: closerMaster } = useStatuses('APPOINTMENT_CLOSER');
+  const deptNames = (deptMaster ?? []).map((d) => d.displayName);
+  const closerNames = (closerMaster ?? []).map((d) => d.displayName);
+  // 行の色(マスタ管理「CB管理」で設定。ステータスごと)
+  const { data: colorData } = useQuery({ queryKey: ['cb-cases', 'colors'], queryFn: () => api.get<{ value: Record<string, string> | null }>('/cb-cases/colors') });
+  const statusColors = colorData?.value ?? {};
   const [editing, setEditing] = useState<CbCase | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    return (data ?? []).filter(
+    const list = (data ?? []).filter(
       (r) =>
         (!statusFilter || (statusFilter === 'none' ? !r.status : r.status === statusFilter)) &&
+        (!closerFilter || (closerFilter === 'none' ? !r.closer : r.closer === closerFilter)) &&
         (!kw || r.caseName.toLowerCase().includes(kw) || r.applicationNo.toLowerCase().includes(kw) || r.memo.toLowerCase().includes(kw)),
     );
-  }, [data, keyword, statusFilter]);
+    // 申請済みの案件は一番下(要望)。それ以外は今までの並び
+    return [...list.filter((r) => r.status !== '申請済み'), ...list.filter((r) => r.status === '申請済み')];
+  }, [data, keyword, statusFilter, closerFilter]);
+  // CL名の絞り込みの選択肢(マスタ+いま入っている名前)
+  const closerChoices = useMemo(() => [...new Set([...closerNames, ...(data ?? []).map((r) => r.closer).filter((c): c is string => !!c)])], [closerNames, data]);
   const totalAmount = rows.reduce((a, r) => a + (r.cbAmount ?? 0), 0);
 
   const onErr = (e: unknown) => {
@@ -93,6 +111,22 @@ export function CbCasesPage() {
       render: (r) => <InlineText value={r.caseName} onSave={(v) => save(r, { caseName: v })} />,
       copyValue: (r) => r.caseName,
       pasteValue: (r, t) => save(r, { caseName: t.trim() }),
+    },
+    {
+      key: 'department',
+      label: '部署',
+      width: 90,
+      render: (r) => <InlineSelect value={r.department} options={withCurrent(deptNames, r.department)} onSave={(v) => save(r, { department: v || null })} />,
+      copyValue: (r) => r.department ?? '',
+      pasteValue: (r, t) => save(r, { department: t.trim() || null }),
+    },
+    {
+      key: 'closer',
+      label: '担当者(CL)',
+      width: 100,
+      render: (r) => <InlineSelect value={r.closer} options={withCurrent(closerNames, r.closer)} onSave={(v) => save(r, { closer: v || null })} />,
+      copyValue: (r) => r.closer ?? '',
+      pasteValue: (r, t) => save(r, { closer: t.trim() || null }),
     },
     {
       key: 'applicationNo',
@@ -192,6 +226,15 @@ export function CbCasesPage() {
             ))}
             <option value="none">未設定</option>
           </select>
+          <select value={closerFilter} onChange={(e) => setCloserFilter(e.target.value)}>
+            <option value="">CL: すべて</option>
+            {closerChoices.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+            <option value="none">未設定</option>
+          </select>
           <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
             {rows.length}件 / CB金額 合計 <b style={{ color: 'var(--color-text)' }}>{totalAmount.toLocaleString('ja-JP')}円</b>
           </span>
@@ -210,11 +253,16 @@ export function CbCasesPage() {
           getRowId={(r) => r.id}
           onRowClick={isPhone ? (r) => setEditing(r) : undefined}
           // 要望: 申請済みの行は行ごとグレーアウト
-          rowStyle={(r) => (r.status === '申請済み' ? { background: 'var(--color-border)', color: 'var(--color-text-muted)' } : undefined)}
+          // 色はマスタ管理「CB管理」で設定(未設定の申請済みはグレー)
+          rowStyle={(r) => {
+            const c = r.status ? statusColors[r.status] : undefined;
+            if (c) return { background: c };
+            return r.status === '申請済み' ? { background: 'var(--color-border)', color: 'var(--color-text-muted)' } : undefined;
+          }}
           onDeleteRows={(ids) => {
             if (window.confirm(`選択した ${ids.length} 件を削除しますか？`)) remove.mutate(ids);
           }}
-          mobileCard={{ title: 'caseName', badge: 'status', meta: ['applicationNo', 'category', 'contractDate', 'mcDate', 'cbAmount'] }}
+          mobileCard={{ title: 'caseName', badge: 'status', meta: ['department', 'closer', 'applicationNo', 'category', 'contractDate', 'mcDate', 'cbAmount'] }}
         />
         {!isLoading && (data ?? []).length === 0 && (
           <p style={{ fontSize: 12, color: 'var(--color-text-faint)', marginTop: 8 }}>まだ案件がありません。「＋ 案件登録」から登録してください</p>
@@ -263,7 +311,11 @@ function CbEditor({
     cbAmount: item?.cbAmount == null ? '' : String(item.cbAmount),
     status: item?.status ?? '',
     memo: item?.memo ?? '',
+    department: item?.department ?? '',
+    closer: item?.closer ?? '',
   });
+  const { data: deptMaster } = useStatuses('DEPARTMENT_BRANCH');
+  const { data: closerMaster } = useStatuses('APPOINTMENT_CLOSER');
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -279,6 +331,8 @@ function CbEditor({
         cbAmount: amount === '' ? null : Math.round(Number(amount)),
         status: form.status || null,
         memo: form.memo,
+        department: form.department || null,
+        closer: form.closer || null,
       };
       if (body.cbAmount != null && !Number.isFinite(body.cbAmount)) throw new Error('CB金額は数字で入力してください');
       return item ? api.patch(`/cb-cases/${item.id}`, { version: item.version, ...body }) : api.post('/cb-cases', body);
@@ -310,6 +364,30 @@ function CbEditor({
         </div>
         {label('案件名')}
         <input value={form.caseName} onChange={(e) => set({ caseName: e.target.value })} style={input} />
+        <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {label('部署')}
+            <select value={form.department} onChange={(e) => set({ department: e.target.value })} style={input}>
+              <option value="">選択してください</option>
+              {withCurrent((deptMaster ?? []).map((d) => d.displayName), form.department).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {label('担当者(CL)')}
+            <select value={form.closer} onChange={(e) => set({ closer: e.target.value })} style={input}>
+              <option value="">選択してください</option>
+              {withCurrent((closerMaster ?? []).map((d) => d.displayName), form.closer).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
         {label('申込番号')}
         <input value={form.applicationNo} onChange={(e) => set({ applicationNo: e.target.value })} style={input} />
         {label('区分')}

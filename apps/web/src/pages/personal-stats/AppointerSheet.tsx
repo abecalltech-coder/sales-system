@@ -290,7 +290,7 @@ export function AppointerSheet({
   const funnelCol = (f: (typeof ENTRY_ITEMS)[number]): Column<SheetRow> => ({
     key: f.key,
     label: f.label,
-    width: isPhone ? 42 : 78,
+    width: isPhone ? 42 : 72,
     locked: true,
     group: isPhone ? undefined : { key: 'funnel', label: '日々の入力(件数)', background: 'var(--color-subtle)' },
     renderHeader: () => <span style={{ fontWeight: 700 }}>{isPhone ? f.short : f.label}</span>,
@@ -420,7 +420,7 @@ export function AppointerSheet({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {funnel}
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-        <div style={{ flex: '0 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ flex: '1 1 0', minWidth: 0, overflowX: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {tabBar}
             {tabNote}

@@ -3,6 +3,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -16,6 +17,7 @@ import {
   CanActivate,
   ConflictException,
   Controller,
+  Put,
   ExecutionContext,
   ForbiddenException,
   Get,
@@ -31,6 +33,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../auth/types';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+
+/** 行の色の設定(マスタ管理「CB管理」)。{ "<ステータス>": "#rrggbb" } */
+const COLORS_KEY = 'cbRowColors';
 
 /** CB管理のタブ(ユーザー管理の「役職ごとのタブ表示」で出し入れする) */
 const CB_TAB = '/cb-cases';
@@ -49,6 +55,12 @@ class SaveCbCaseDto {
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(-100_000_000) @Max(100_000_000) cbAmount?: number | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsIn(CB_STATUSES) status?: string | null;
   @IsOptional() @IsString() @MaxLength(20_000) memo?: string;
+  @IsOptional() @IsString() @MaxLength(100) department?: string | null;
+  @IsOptional() @IsString() @MaxLength(100) closer?: string | null;
+}
+
+class SaveColorsDto {
+  @IsObject() value!: Record<string, unknown>;
 }
 
 class UpdateCbCaseDto extends SaveCbCaseDto {
@@ -81,6 +93,8 @@ const pick = (dto: SaveCbCaseDto) => ({
   ...(dto.cbAmount !== undefined ? { cbAmount: dto.cbAmount } : {}),
   ...(dto.status !== undefined ? { status: dto.status } : {}),
   ...(dto.memo !== undefined ? { memo: dto.memo } : {}),
+  ...(dto.department !== undefined ? { department: dto.department?.trim() || null } : {}),
+  ...(dto.closer !== undefined ? { closer: dto.closer?.trim() || null } : {}),
 });
 
 /** CB管理(要望: CBの案件を登録して一覧で管理する。全員で共有) */
@@ -93,6 +107,20 @@ class CbCasesService {
 
   private changed() {
     this.realtime.emitToAll('cb-cases.updated', {});
+  }
+
+  async colors() {
+    const row = await this.prisma.systemSetting.findUnique({ where: { key: COLORS_KEY } });
+    return { value: row?.value ?? null };
+  }
+
+  async saveColors(value: Record<string, unknown>) {
+    // #rrggbb だけ受け付ける
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(value)) if (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) clean[k] = v;
+    await this.prisma.systemSetting.upsert({ where: { key: COLORS_KEY }, update: { value: clean }, create: { key: COLORS_KEY, value: clean } });
+    this.realtime.emitToAll('cb-cases.updated', {});
+    return { value: clean };
   }
 
   list() {
@@ -133,6 +161,17 @@ class CbCasesController {
   @Get()
   list() {
     return this.service.list();
+  }
+
+  @Get('colors')
+  colors() {
+    return this.service.colors();
+  }
+
+  @RequirePermissions({ resource: 'master', action: 'edit' })
+  @Put('colors')
+  saveColors(@Body() dto: SaveColorsDto) {
+    return this.service.saveColors(dto.value);
   }
 
   @Post()
