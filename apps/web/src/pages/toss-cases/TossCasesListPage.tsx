@@ -720,6 +720,7 @@ export function TossCasesListPage() {
 
       {bulkImportOpen && (
         <BulkImportTossCasesModal
+          periodMonth={periodMonth}
           preConfirmOptions={preConfirmOptions ?? []}
           progressOptions={progressOptions ?? []}
           ngReasonOptions={ngReasonOptions ?? []}

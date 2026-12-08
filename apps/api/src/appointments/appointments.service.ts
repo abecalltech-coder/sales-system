@@ -1,3 +1,4 @@
+import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/utils/manual-keys.util';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -601,12 +602,37 @@ export class AppointmentsService {
    * アポ実績項目を直接指定してレコードを作る。顧客作成・採番など副作用が多く
    * $transactionにまとめづらいため、1件ずつ順に作成する(トス側のbulkCreate()と同様)。
    */
-  async bulkCreate(rows: CreateAppointmentBulkRowDto[], actorUserId: string, targetPeriodMonth?: string) {
+  async bulkCreate(rows: CreateAppointmentBulkRowDto[], actorUserId: string, targetPeriodMonth?: string, replace = false) {
     const meetingStatusId = await this.statusResolver.resolveId('APPOINTMENT', 'APO_CONFIRMED');
     // 進捗が空欄の行は「新規」にする(要望: 新規がアポ実績に出ない)
     const newProgressId = await this.statusResolver.resolveId('APPOINTMENT_PROGRESS', 'PROG_NEW_VISIT').catch(() => undefined);
     let count = 0;
+    let updatedCount = 0;
+
+    // 入れ直し(要望): 選んだ月の今ある行を、店舗名が同じ貼った行と同じ行として中身を置き換える(手打ちで直した項目は残す)。
+    // 貼った表に無い行は一覧から外す(論理削除)
+    const month = targetPeriodMonth;
+    const doReplace = replace && !!month;
+    const existingRows = doReplace
+      ? await this.prisma.appointment.findMany({
+          where: { periodMonth: month, deletedAt: null },
+          include: { customer: true },
+          orderBy: [{ manualOrder: 'asc' }, { createdAt: 'asc' }],
+        })
+      : [];
+    const queue = new StoreQueue(existingRows, (a) => normStore(a.customer?.corporateName));
+    const used = new Set<string>();
+
     for (const dto of rows) {
+      if (doReplace) {
+        const hit = queue.take(normStore(dto.corporateName));
+        if (hit) {
+          used.add(hit.id);
+          await this.replaceFromBulkRow(hit, dto, actorUserId, newProgressId);
+          updatedCount += 1;
+          continue;
+        }
+      }
       const caseNumber = await this.sequence.nextCaseNumber('APPOINTMENT');
 
       let customerId: string | undefined;
@@ -676,8 +702,69 @@ export class AppointmentsService {
       });
       count += 1;
     }
+    let removed = 0;
+    if (doReplace) {
+      const leftover = existingRows.filter((a) => !used.has(a.id)).map((a) => a.id);
+      if (leftover.length > 0) {
+        const r = await this.prisma.appointment.updateMany({
+          where: { id: { in: leftover }, deletedAt: null },
+          data: { deletedAt: new Date(), updatedBy: actorUserId },
+        });
+        removed = r.count;
+      }
+    }
     this.dealSync.request(targetPeriodMonth ?? toPeriodMonth(new Date()));
-    return { ok: true, count };
+    return { ok: true, count, updated: updatedCount, removed };
+  }
+
+  /**
+   * 入れ直し(要望): 今ある行の中身を貼った表の値に置き換える。貼った表で空の欄は空にする。
+   * 手打ちで直した項目(manualKeys)は置き換えない。行のID・カレンダー連携・案件管理との結びつきは変えない。
+   */
+  private async replaceFromBulkRow(
+    hit: { id: string; customerId: string | null; manualKeys: unknown },
+    dto: CreateAppointmentBulkRowDto,
+    actorUserId: string,
+    newProgressId: string | undefined,
+  ) {
+    const manual = manualKeySet(hit.manualKeys);
+    const data: Record<string, unknown> = {};
+    const set = (key: string, value: unknown) => {
+      if (!manual.has(key)) data[key] = value;
+    };
+    const d = dto as unknown as Record<string, unknown>;
+    for (const k of [
+      'apStaffName', 'preConfirmStatusId', 'preContactStatusId', 'closerStatusId', 'hook', 'department', 'memo', 'industry',
+      'typeStatusId', 'listName', 'acquisitionMethodStatusId', 'proposalLocation', 'existingContract',
+      'anshinBizStatusId', 'anshinBizLostReasonStatusId', 'mobileStatusId', 'mobileLostReasonStatusId',
+      'funfoStatusId', 'funfoLostReasonStatusId', 'deductionNote', 'consentFormTypeStatusId',
+      'deliveryMethodStatusId', 'deliveryStatusStatusId', 'specialNotes',
+    ]) {
+      set(k, (d[k] as string | undefined) ?? null);
+    }
+    set('progressStatusId', dto.progressStatusId ?? newProgressId ?? null);
+    set('anshinBizPoints', dto.anshinBizPoints ?? null);
+    for (const k of ['anshinBizProposed', 'mobileProposed', 'funfoProposed']) set(k, (d[k] as boolean | undefined) ?? false);
+    for (const k of ['importantMattersOkAt', 'electronicContractAt', 'nextActionAt', 'deliveredAt', 'meetingStartAt']) {
+      set(k, d[k] ? new Date(d[k] as string) : null);
+    }
+    if (dto.createdAt) set('createdAt', new Date(dto.createdAt));
+
+    const customer: Record<string, string | null> = {};
+    for (const k of ['corporateName', 'contactName', 'phone', 'address', 'email']) {
+      if (!manual.has(k)) customer[k] = (d[k] as string | undefined) ?? null;
+    }
+    let customerId = hit.customerId;
+    if (customerId) {
+      await this.prisma.customer.update({ where: { id: customerId }, data: { ...customer, updatedBy: actorUserId, version: { increment: 1 } } });
+    } else if (Object.values(customer).some((v) => v)) {
+      const c = await this.prisma.customer.create({ data: { ...customer, createdBy: actorUserId, updatedBy: actorUserId } });
+      customerId = c.id;
+    }
+    await this.prisma.appointment.update({
+      where: { id: hit.id },
+      data: { ...(data as Prisma.AppointmentUncheckedUpdateInput), customerId, updatedBy: actorUserId, version: { increment: 1 } },
+    });
   }
 
   /** 部署ラベル・CL名字・都道府県・フック・店舗名からカレンダー題名を組み立てる(表示側と規則を揃える) */
@@ -703,7 +790,8 @@ export class AppointmentsService {
     });
   }
 
-  async update(id: string, dto: UpdateAppointmentDto, userId: string) {
+  /** manual=true は画面での手打ち(直した項目を記録して、一括投入の入れ直しでも優先する) */
+  async update(id: string, dto: UpdateAppointmentDto, userId: string, manual = false) {
     const existing = await this.findOne(id);
     if (existing.version !== dto.version) {
       throw new ConflictException({ message: '他のユーザーがこのデータを更新しています', latest: existing });
@@ -781,6 +869,7 @@ export class AppointmentsService {
           electronicContractAt: toDateOrUndefined(electronicContractAt),
           deliveredAt: toDateOrUndefined(deliveredAt),
           preContactAt: toDateOrUndefined(preContactAt),
+          ...(manual ? { manualKeys: addManualKeys(existing.manualKeys, dto as unknown as Record<string, unknown>) } : {}),
           updatedBy: userId,
           version: { increment: 1 },
         },

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AppointmentListItem, StatusMasterItem } from '../../hooks/useApi';
+import { StatusMasterItem } from '../../hooks/useApi';
 import { api, ApiError } from '../../lib/api';
 import { isoToDateKey, parseDateText, parseTimeText } from '../../lib/dateInput';
 import { parseTsv } from '../../lib/tsv';
+import { formatPeriodMonth } from '../../lib/usePeriodMonth';
 
 const PROPOSED_TRUE = /^(済|✓|1|true|yes|○|◯)$/i;
 
@@ -52,19 +53,6 @@ const HEADER_LABELS = {
   specialNotes: 'メモ・特記事項',
 } as const;
 
-/** 一覧APIはpageSizeの上限が100のため、重複判定用に全件をページングして取得する */
-async function fetchAllAppointments(): Promise<AppointmentListItem[]> {
-  const all: AppointmentListItem[] = [];
-  let page = 1;
-  for (;;) {
-    const res = await api.get<{ items: AppointmentListItem[]; total: number }>(`/appointments?page=${page}&pageSize=20000`);
-    all.push(...res.items);
-    if (all.length >= res.total || res.items.length === 0) break;
-    page += 1;
-  }
-  return all;
-}
-
 export function BulkImportAppointmentsModal({
   preConfirmOptions,
   preContactOptions,
@@ -112,7 +100,7 @@ export function BulkImportAppointmentsModal({
   const [error, setError] = useState<string | null>(null);
   // 確認画面(要望: トス実績と同じく、取り込む前に何件あるか・案件の一覧を見られる)
   const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number } | null>(null);
-  const [summary, setSummary] = useState<{ created: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
+  const [summary, setSummary] = useState<{ created: number; updated: number; removed: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
 
   // 店舗名が一致する行は(日付が違っても)重複として取り込まない(要望)
   const dedupKey = (store: string) => store.trim().toLowerCase();
@@ -145,11 +133,7 @@ export function BulkImportAppointmentsModal({
     const rows: Record<string, unknown>[] = [];
     const shown: Record<string, string>[] = [];
     try {
-      // 重複判定のため既存のアポ詳細を全件取得しておく(アポ日+店舗名が一致するものは取り込まない)
-      const existing = await fetchAllAppointments();
-      const existingKeys = new Set(
-        existing.filter((it) => it.customer?.corporateName).map((it) => dedupKey(it.customer!.corporateName!)),
-      );
+      // 入れ直し(要望): 今ある行との重複判定はしない(今の行は貼った表に置き換わる)。貼った表の中の同じ店舗名だけ除く
       const batchKeys = new Set<string>();
 
       // 各プルダウン項目は既存の選択肢に無い値(マスタ未登録のスタッフ名等)でもデータを失わず
@@ -370,7 +354,7 @@ export function BulkImportAppointmentsModal({
         }
         if (typeof values.corporateName === 'string' && values.corporateName.trim()) {
           const key = dedupKey(values.corporateName);
-          if (existingKeys.has(key) || batchKeys.has(key)) {
+          if (batchKeys.has(key)) {
             duplicates += 1;
             continue;
           }
@@ -392,8 +376,8 @@ export function BulkImportAppointmentsModal({
         setCheck({ rows, shown, skipped, duplicates });
         return;
       }
-      const res = await api.post<{ count: number }>('/appointments/bulk-create', { rows, periodMonth });
-      setSummary({ created: res.count, skipped, duplicates, addedOptions });
+      const res = await api.post<{ count: number; updated: number; removed: number }>('/appointments/bulk-create', { rows, periodMonth, replace: true });
+      setSummary({ created: res.count, updated: res.updated, removed: res.removed, skipped, duplicates, addedOptions });
       setCheck(null);
       setText('');
       onImported();
@@ -424,7 +408,7 @@ export function BulkImportAppointmentsModal({
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {[
                   ['取り込む', check.rows.length, 'var(--color-primary)'],
-                  ['重複(店舗名一致)', check.duplicates, 'var(--color-warning, #b45309)'],
+                  ['重複(表の中で店舗名が同じ)', check.duplicates, 'var(--color-warning, #b45309)'],
                   ['空行・店舗名なし', check.skipped, 'var(--color-text-faint)'],
                 ].map(([label, n, color]) => (
                   <div key={String(label)} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: '4px 10px', minWidth: 90 }}>
@@ -433,6 +417,10 @@ export function BulkImportAppointmentsModal({
                   </div>
                 ))}
               </div>
+              <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0, lineHeight: 1.6 }}>
+                {formatPeriodMonth(periodMonth)}のアポ詳細を、この表に入れ替えます。店舗名が同じ行は表の内容に置き換わり(手で直した項目だけは残ります)、
+                表に無い行は一覧から外れます。
+              </p>
               <div style={{ maxHeight: '50vh', overflow: 'auto', border: '1px solid var(--color-border)', borderRadius: 8 }}>
                 <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
                   <thead>
@@ -462,11 +450,11 @@ export function BulkImportAppointmentsModal({
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {summary && (
             <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
-              {summary.created}件のアポ詳細を作成しました。
+              {formatPeriodMonth(periodMonth)}のアポ詳細を貼った表に入れ替えました(新しく{summary.created}件・置き換え{summary.updated}件・一覧から外した{summary.removed}件)。
               {summary.duplicates > 0 && (
                 <>
                   <br />
-                  店舗名が一致する重複{summary.duplicates}件は除外しました。
+                  表の中で店舗名が同じ重複{summary.duplicates}件は除外しました。
                 </>
               )}
               {summary.skipped > 0 && (
@@ -502,7 +490,7 @@ export function BulkImportAppointmentsModal({
           )}
           {check ? (
             <button className="btn-primary" onClick={() => void run(false)} disabled={submitting || check.rows.length === 0}>
-              {submitting ? '取り込み中...' : `${check.rows.length}件を取り込む`}
+              {submitting ? '入れ替え中...' : `${check.rows.length}件で入れ替える`}
             </button>
           ) : (
             <button className="btn-primary" onClick={() => void run(true)} disabled={submitting || !text.trim()}>

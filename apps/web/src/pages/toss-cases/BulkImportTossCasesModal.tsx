@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { StatusMasterItem, TossCaseListItem } from '../../hooks/useApi';
+import { StatusMasterItem } from '../../hooks/useApi';
 import { api, ApiError } from '../../lib/api';
 import { isoToDateKey, parseDateText, parseTimeText } from '../../lib/dateInput';
 import { parseTsv } from '../../lib/tsv';
+import { formatPeriodMonth } from '../../lib/usePeriodMonth';
 
 // 対応中フラグ=トス実績の「架電中」ボタン(要望)。シートでは「対応中」と入っている
 const CALLING_TRUE = /^(対応中|架電中|済|✓|1|true|yes|○|◯)$/i;
@@ -49,19 +50,6 @@ interface Draft {
   makesAppointment: boolean;
 }
 
-/** 一覧APIはpageSizeの上限が100のため、重複判定用に全件をページングして取得する */
-async function fetchAllTossCases(): Promise<TossCaseListItem[]> {
-  const all: TossCaseListItem[] = [];
-  let page = 1;
-  for (;;) {
-    const res = await api.get<{ items: TossCaseListItem[]; total: number }>(`/toss-cases?page=${page}&pageSize=20000`);
-    all.push(...res.items);
-    if (all.length >= res.total || res.items.length === 0) break;
-    page += 1;
-  }
-  return all;
-}
-
 /** "2026-10-01" → "10/1"(要望: トス日は年なしで表示) */
 const monthDay = (key: string) => {
   const [, m, d] = key.split('-');
@@ -75,12 +63,15 @@ const monthDay = (key: string) => {
  * 「転送」は転送列へ取り込む。「アポ実績入力」(アポ詳細の有無で自動)・「前確FMT生成」は取り込まない。
  */
 export function BulkImportTossCasesModal({
+  periodMonth,
   preConfirmOptions,
   progressOptions,
   ngReasonOptions,
   onClose,
   onImported,
 }: {
+  /** 入れ直す月(画面で開いている月) */
+  periodMonth: string;
   preConfirmOptions: StatusMasterItem[];
   progressOptions: StatusMasterItem[];
   ngReasonOptions: StatusMasterItem[];
@@ -91,7 +82,7 @@ export function BulkImportTossCasesModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [check, setCheck] = useState<{ drafts: Draft[]; skipped: number; duplicates: number } | null>(null);
-  const [summary, setSummary] = useState<{ created: number; appointments: number; addedOptions: number } | null>(null);
+  const [summary, setSummary] = useState<{ created: number; updated: number; removed: number; appointments: number; addedOptions: number } | null>(null);
 
   // トス日(日単位)+店舗名が一致する行は重複として取り込まない(要望)
   const dedupKey = (dateIso: string, store: string) => `${isoToDateKey(dateIso)}|${store.trim().toLowerCase()}`;
@@ -117,10 +108,6 @@ export function BulkImportTossCasesModal({
 
     setBusy(true);
     try {
-      const existing = await fetchAllTossCases();
-      const existingKeys = new Set(
-        existing.filter((it) => it.receivedAt && it.customer?.corporateName).map((it) => dedupKey(it.receivedAt, it.customer!.corporateName!)),
-      );
       const batchKeys = new Set<string>();
       const drafts: Draft[] = [];
       let skipped = 0;
@@ -175,7 +162,7 @@ export function BulkImportTossCasesModal({
         }
         if (typeof values.receivedAt === 'string' && typeof values.corporateName === 'string') {
           const key = dedupKey(values.receivedAt, values.corporateName);
-          if (existingKeys.has(key) || batchKeys.has(key)) {
+          if (batchKeys.has(key)) {
             duplicates += 1;
             continue;
           }
@@ -239,8 +226,8 @@ export function BulkImportTossCasesModal({
         if (ng) row.ngReasonStatusId = ng;
         rows.push(row);
       }
-      const res = await api.post<{ count: number; appointmentCount?: number }>('/toss-cases/bulk-create', { rows });
-      setSummary({ created: res.count, appointments: res.appointmentCount ?? 0, addedOptions });
+      const res = await api.post<{ count: number; updated: number; removed: number; appointmentCount?: number }>('/toss-cases/bulk-create', { rows, replaceMonth: periodMonth });
+      setSummary({ created: res.count, updated: res.updated, removed: res.removed, appointments: res.appointmentCount ?? 0, addedOptions });
       setCheck(null);
       onImported();
     } catch (e) {
@@ -270,7 +257,7 @@ export function BulkImportTossCasesModal({
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {summary && (
             <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
-              {summary.created}件のトス案件を作成しました。
+              {formatPeriodMonth(periodMonth)}のトス案件を貼った表に入れ替えました(新しく{summary.created}件・置き換え{summary.updated}件・一覧から外した{summary.removed}件)。
               {summary.appointments > 0 && <>前確OKの{summary.appointments}件はアポ詳細も作成しました。</>}
               {summary.addedOptions > 0 && (
                 <>
@@ -286,9 +273,13 @@ export function BulkImportTossCasesModal({
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {stat('取り込む行', check.drafts.length, 'var(--color-success)')}
                 {stat('アポ詳細も作る(前確OK)', check.drafts.filter((d) => d.makesAppointment).length, 'var(--color-primary)')}
-                {stat('重複(トス日+店舗名)', check.duplicates, 'var(--color-text-faint)')}
+                {stat('重複(表の中でトス日+店舗名が同じ)', check.duplicates, 'var(--color-text-faint)')}
                 {stat('空行', check.skipped, 'var(--color-text-faint)')}
               </div>
+              <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0, lineHeight: 1.6 }}>
+                {formatPeriodMonth(periodMonth)}のトス案件を、この表に入れ替えます。店舗名が同じ行は表の内容に置き換わり(手で直した項目だけは残ります)、
+                表に無い行は一覧から外れます。アポ詳細は変えません(アポ実績の一括投入で入れ替えます)。
+              </p>
               <p style={{ fontSize: 11, color: 'var(--color-text-muted)', margin: 0, lineHeight: 1.6 }}>
                 店舗連絡先・住所は表の値をそのまま入れます。対応中フラグが「対応中」の行は架電中にします。
                 前確OKの行はアポ詳細も作り、本文に「アポFMT」列を使います(空ならアポ詳細FMTから作成)。
@@ -368,7 +359,7 @@ export function BulkImportTossCasesModal({
           </button>
           {check ? (
             <button className="btn-primary" onClick={submit} disabled={busy}>
-              {busy ? '取り込み中...' : `${check.drafts.length}件を取り込む`}
+              {busy ? '入れ替え中...' : `${check.drafts.length}件で入れ替える`}
             </button>
           ) : (
             <button className="btn-primary" onClick={readTable} disabled={busy || !text.trim()}>

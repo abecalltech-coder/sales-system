@@ -391,6 +391,9 @@ model TossCase {
   // 対象月("YYYY-MM"、JST暦月)。作成時に receivedAt から確定。以後は「当月へ移動」操作でのみ変更。
   periodMonth          String?
 
+  // 手打ちで直した項目名(要望: 一括投入で入れ直しても、手打ちした項目は優先して残す)。例 ["progressStatusId","memo"]
+  manualKeys           Json      @default("[]")
+
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   createdBy            String?
@@ -495,6 +498,9 @@ model Appointment {
 
   // 対象月("YYYY-MM"、JST暦月)。作成時に preContactAt/meetingStartAt/createdAt から確定。
   periodMonth            String?
+
+  // 手打ちで直した項目名(要望: 一括投入で入れ直しても、手打ちした項目は優先して残す)
+  manualKeys             Json       @default("[]")
 
   createdAt              DateTime   @default(now())
   updatedAt              DateTime   @updatedAt
@@ -1391,6 +1397,7 @@ model EtEntry {
   periodMonth String
   values      Json      @default("{}") // { "<見出し名>": string }
   manualOrder Int       @default(0)
+  manualKeys  Json      @default("[]") // 手打ちで直した見出し名(一括投入で入れ直しても優先して残す)
   version     Int       @default(1)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

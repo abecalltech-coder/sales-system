@@ -100,7 +100,7 @@ export class AppointmentsController {
   @RequirePermissions({ resource: 'appointment', action: 'create' })
   @Post('bulk-create')
   bulkCreate(@Body() dto: BulkCreateAppointmentsDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.appointmentsService.bulkCreate(dto.rows, user.id, dto.periodMonth);
+    return this.appointmentsService.bulkCreate(dto.rows, user.id, dto.periodMonth, dto.replace === true);
   }
 
   @RequirePermissions({ resource: 'appointment', action: 'export' })
@@ -184,7 +184,7 @@ export class AppointmentsController {
   @RequirePermissions({ resource: 'appointment', action: 'edit' })
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateAppointmentDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.appointmentsService.update(id, dto, user.id);
+    return this.appointmentsService.update(id, dto, user.id, true);
   }
 
   @RequirePermissions({ resource: 'appointment', action: 'edit' })

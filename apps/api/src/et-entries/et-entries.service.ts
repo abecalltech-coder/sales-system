@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DealSyncService } from '../deals/deal-sync.service';
+import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/utils/manual-keys.util';
 
 const POINT_KEY = '地点番号';
 
@@ -125,21 +126,19 @@ export class EtEntriesService {
   }
 
   /**
-   * 一括投入(要望): 貼った表の1行=1地点。地点番号が同じ行(同じ月)は新しく作らず内容を更新する。
-   * 貼った表で空の欄は、すでに入っている値を消さない。
+   * 一括投入(要望): 貼った表に全部そろえる(追加ではなく入れ直し)。
+   * - 進捗が「ET」の行だけ入れる(成約などは入れない)。
+   * - その月の今ある行は、地点番号(無ければ店舗名)が同じ貼った行と同じ行として中身を貼った表の値に置き換える
+   *   (行のID・CB管理との結びつきは変えない)。ただし手打ちで直した見出しの値は残す(manualKeys)。
+   * - 貼った表に無い今の行は一覧から外す(論理削除)。貼った表で空の欄は空になる。
    */
   async importRows(periodMonth: string, rawRows: Record<string, unknown>[], userId: string) {
-    const existing = await this.prisma.etEntry.findMany({ where: { periodMonth, deletedAt: null } });
-    const byPoint = new Map<string, (typeof existing)[number]>();
-    for (const e of existing) {
-      const k = normPoint((e.values as Record<string, unknown>)[POINT_KEY]);
-      if (k) byPoint.set(k, e);
-    }
-    let order = await this.nextOrder(periodMonth);
-    const touchedRows: { id: string; periodMonth: string; values: unknown }[] = [];
-    let created = 0;
-    let updated = 0;
+    const isEt = (v: unknown) => typeof v === 'string' && v.normalize('NFKC').replace(/\s/g, '').toUpperCase() === 'ET';
+    // 貼った行をまとめる(同じ地点番号は1行。後の行の入っている値で上書き)
+    const pasted: Record<string, string>[] = [];
+    const pastedByPoint = new Map<string, Record<string, string>>();
     let skipped = 0;
+    let excluded = 0;
     for (const raw of rawRows) {
       const values = cleanValues(raw);
       for (const k of Object.keys(values)) if (values[k] === '') delete values[k];
@@ -147,15 +146,68 @@ export class EtEntriesService {
         skipped += 1;
         continue;
       }
+      if (!isEt(values['進捗'])) {
+        excluded += 1;
+        continue;
+      }
       const pk = normPoint(values[POINT_KEY]);
-      const hit = pk ? byPoint.get(pk) : undefined;
+      const hit = pk ? pastedByPoint.get(pk) : undefined;
       if (hit) {
-        const merged = { ...(hit.values as Record<string, unknown>), ...values };
+        Object.assign(hit, values);
+        continue;
+      }
+      pasted.push(values);
+      if (pk) pastedByPoint.set(pk, values);
+    }
+
+    const existing = await this.prisma.etEntry.findMany({
+      where: { periodMonth, deletedAt: null },
+      orderBy: [{ manualOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    type Row = (typeof existing)[number];
+    const valuesOf = (e: Row) => e.values as Record<string, unknown>;
+    const byPoint = new Map<string, Row>();
+    for (const e of existing) {
+      const k = normPoint(valuesOf(e)[POINT_KEY]);
+      if (k && !byPoint.has(k)) byPoint.set(k, e);
+    }
+    const byStore = new StoreQueue(existing, (e) => normStore(String(valuesOf(e)['店舗名'] ?? '')));
+    const used = new Set<string>();
+    const claim = (e: Row | undefined) => {
+      if (!e || used.has(e.id)) return undefined;
+      used.add(e.id);
+      return e;
+    };
+
+    let order = await this.nextOrder(periodMonth);
+    const touchedRows: { id: string; periodMonth: string; values: unknown }[] = [];
+    let created = 0;
+    let updated = 0;
+    for (const values of pasted) {
+      const pk = normPoint(values[POINT_KEY]);
+      let hit = pk ? claim(byPoint.get(pk)) : undefined;
+      if (!hit) {
+        // 店舗名が同じ行(使われていないもの)を順に当てる
+        const key = normStore(values['店舗名']);
+        while (key && !hit) {
+          const c = byStore.take(key);
+          if (!c) break;
+          hit = claim(c);
+        }
+      }
+      if (hit) {
+        // 手打ちで直した見出しは今の値を残す(手打ちで空にした場合は空のまま)
+        const next: Record<string, unknown> = { ...values };
+        const old = valuesOf(hit);
+        for (const k of manualKeySet(hit.manualKeys)) {
+          if (old[k] !== undefined) next[k] = old[k];
+          else delete next[k];
+        }
         await this.prisma.etEntry.update({
           where: { id: hit.id },
-          data: { values: merged as Prisma.InputJsonValue, updatedBy: userId, version: { increment: 1 } },
+          data: { values: next as Prisma.InputJsonValue, updatedBy: userId, version: { increment: 1 } },
         });
-        touchedRows.push({ id: hit.id, periodMonth, values: merged });
+        touchedRows.push({ id: hit.id, periodMonth, values: next });
         updated += 1;
         continue;
       }
@@ -163,15 +215,19 @@ export class EtEntriesService {
         data: { periodMonth, values: values as Prisma.InputJsonValue, manualOrder: order, createdBy: userId, updatedBy: userId },
       });
       order += 10;
-      if (pk) byPoint.set(pk, row);
       touchedRows.push({ id: row.id, periodMonth, values });
       created += 1;
+    }
+    // 貼った表に無い行は一覧から外す(論理削除)
+    const leftover = existing.filter((e) => !used.has(e.id)).map((e) => e.id);
+    if (leftover.length > 0) {
+      await this.prisma.etEntry.updateMany({ where: { id: { in: leftover } }, data: { deletedAt: new Date(), updatedBy: userId } });
     }
     this.realtime.emitToAll('et-entries.updated', { periodMonth });
     const cbCases = await this.syncCbCases(touchedRows, userId);
     // 案件管理へも自動反映(要望)
     this.dealSync.request(periodMonth, touchedRows.map((r) => r.id));
-    return { created, updated, skipped, cbCases };
+    return { created, updated, removed: leftover.length, skipped, excluded, cbCases };
   }
 
   async update(id: string, version: number, patch: Record<string, unknown>, userId: string) {
@@ -184,7 +240,12 @@ export class EtEntriesService {
     }
     const r = await this.prisma.etEntry.updateMany({
       where: { id, version },
-      data: { values: values as Prisma.InputJsonValue, updatedBy: userId, version: { increment: 1 } },
+      data: {
+        values: values as Prisma.InputJsonValue,
+        manualKeys: addManualKeys(existing.manualKeys, patch, []),
+        updatedBy: userId,
+        version: { increment: 1 },
+      },
     });
     if (r.count === 0) throw new ConflictException('他の人が先に更新しました。読み込み直してください');
     this.realtime.emitToAll('et-entries.updated', { periodMonth: existing.periodMonth });

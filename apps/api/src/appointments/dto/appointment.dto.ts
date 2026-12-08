@@ -156,4 +156,7 @@ export class BulkCreateAppointmentsDto {
   @IsOptional()
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
   periodMonth?: string;
+
+  /** true=その月を貼った表に入れ直す(今ある行は置き換え、表に無い行は外す。手打ちした項目は残す) */
+  @IsOptional() @IsBoolean() replace?: boolean;
 }

@@ -133,13 +133,13 @@ export class TossCasesController {
   @RequirePermissions({ resource: 'toss_case', action: 'create' })
   @Post('bulk-create')
   bulkCreate(@Body() dto: BulkCreateTossCasesDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.tossCasesService.bulkCreate(dto.rows, user.id);
+    return this.tossCasesService.bulkCreate(dto.rows, user.id, dto.replaceMonth);
   }
 
   @RequirePermissions({ resource: 'toss_case', action: 'edit' })
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateTossCaseDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.tossCasesService.update(id, dto, user.id);
+    return this.tossCasesService.update(id, dto, user.id, true);
   }
 
   /** 対応中フラグ(架電中ボタン)の切替。全員へリアルタイム共有し、二重架電を防止する。 */

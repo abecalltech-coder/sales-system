@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsDateString, IsInt, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsInt, IsOptional, Matches, IsString, IsUUID, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateTossCaseDto {
@@ -52,6 +52,11 @@ export class BulkCreateTossCasesDto {
   @ValidateNested({ each: true })
   @Type(() => BulkCreateTossCaseRowDto)
   rows!: BulkCreateTossCaseRowDto[];
+
+  /** 指定した月(YYYY-MM)を貼った表に入れ直す(今ある行は置き換え、表に無い行は外す。手打ちした項目は残す) */
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  replaceMonth?: string;
 }
 
 export class UpdateTossCaseDto {
