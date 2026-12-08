@@ -5,7 +5,7 @@ import { ET_COLUMNS, mapEtHeader } from '../../lib/etColumns';
 
 /**
  * ET実績の一括投入(要望): 元シートを見出し行ごと貼る。1行=1地点で、何月シートに入れるかを選ぶ(貼った行は全部その月)。
- * 進捗が「ET」の行だけ入れる(成約などは入れない)。選んだ月のシートを貼った表に入れ替える(追加ではなく入れ直し)。見出し名で列を合わせるので、列の順番や余分な列があってもよい。
+ * 進捗が「ET」「成約」の行だけ入れる。選んだ月のシートを貼った表に入れ替える(追加ではなく入れ直し)。見出し名で列を合わせるので、列の順番や余分な列があってもよい。
  */
 export function EtImportModal({ initialMonth, onClose, onImported }: { initialMonth: string; onClose: () => void; onImported: () => void }) {
   const [text, setText] = useState('');
@@ -62,7 +62,7 @@ export function EtImportModal({ initialMonth, onClose, onImported }: { initialMo
             <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>貼った行は全部この月に入ります</span>
           </label>
           <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
-            見出し行を含む表をそのまま貼り付けてください。1行が1地点です。進捗が「ET」の行だけ入ります(成約などは入りません)。選んだ月のシートは、貼った表に入れ替わります(手で直した欄だけは残り、表に無い行は一覧から外れます)。
+            見出し行を含む表をそのまま貼り付けてください。1行が1地点です。進捗が「ET」「成約」の行だけ入ります(それ以外は入りません)。選んだ月のシートは、貼った表に入れ替わります(手で直した欄だけは残り、表に無い行は一覧から外れます)。
           </p>
           <div style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>{ET_COLUMNS.map((c) => c.key).join(' / ')}</div>
           {confirming && (
@@ -73,7 +73,7 @@ export function EtImportModal({ initialMonth, onClose, onImported }: { initialMo
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {result && (
             <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
-              貼り付けた{result.read}行のうち、ET以外の{result.excluded}行は入れませんでした。{month}のシートを入れ替えました(新しく{result.created}件・置き換え{result.updated}件・一覧から外した{result.removed}件)。{result.cbCases > 0 && `CB管理に${result.cbCases}件の案件を作成・更新しました。`}
+              貼り付けた{result.read}行のうち、ET・成約以外の{result.excluded}行は入れませんでした。{month}のシートを入れ替えました(新しく{result.created}件・置き換え{result.updated}件・一覧から外した{result.removed}件)。{result.cbCases > 0 && `CB管理に${result.cbCases}件の案件を作成・更新しました。`}
               {result.ignored.length > 0 && (
                 <>
                   <br />

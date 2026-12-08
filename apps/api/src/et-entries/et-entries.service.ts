@@ -127,13 +127,13 @@ export class EtEntriesService {
 
   /**
    * 一括投入(要望): 貼った表に全部そろえる(追加ではなく入れ直し)。
-   * - 進捗が「ET」の行だけ入れる(成約などは入れない)。
+   * - 進捗が「ET」「成約」の行だけ入れる(それ以外は入れない)。
    * - その月の今ある行は、地点番号(無ければ店舗名)が同じ貼った行と同じ行として中身を貼った表の値に置き換える
    *   (行のID・CB管理との結びつきは変えない)。ただし手打ちで直した見出しの値は残す(manualKeys)。
    * - 貼った表に無い今の行は一覧から外す(論理削除)。貼った表で空の欄は空になる。
    */
   async importRows(periodMonth: string, rawRows: Record<string, unknown>[], userId: string) {
-    const isEt = (v: unknown) => typeof v === 'string' && v.normalize('NFKC').replace(/\s/g, '').toUpperCase() === 'ET';
+    const isEt = (v: unknown) => typeof v === 'string' && ['ET', '成約'].includes(v.normalize('NFKC').replace(/\s/g, '').toUpperCase());
     // 貼った行をまとめる(同じ地点番号は1行。後の行の入っている値で上書き)
     const pasted: Record<string, string>[] = [];
     const pastedByPoint = new Map<string, Record<string, string>>();
