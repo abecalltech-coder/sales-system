@@ -331,16 +331,27 @@ export function extractBillFields(text: string): BillField[] {
   // 項目ごとに「もっともらしさ」の点が高いほうを使う(番号は桁数、住所は番地の形、名前は変な記号が無いこと)
   const score = (label: string, v: string) => {
     if (label === '供給地点特定番号') return v.length === 22 ? 2 : 0;
-    if (label === '住所') return (/\d+-\d+|\d+丁目|\d+番/.test(v) ? 2 : 0) + (/[ぁ-んァ-ヶ]{3,}.?\./.test(v) || /\.\s?\S?$/.test(v) ? -1 : 0);
+    if (label === '住所') return (/問い合わせ|ー{2}|[|｜]/.test(v) ? -3 : 0) + (/\d+-\d+|\d+丁目|\d+番/.test(v) ? 2 : 0) + (/[ぁ-んァ-ヶ]{3,}.?\./.test(v) || /\.\s?\S?$/.test(v) ? -1 : 0);
     if (label === 'ご契約名義') return /[|｜\d]/.test(v) ? 0 : 1;
     return 1;
   };
   const merged = new Map<string, string>();
+  const VOTE = ['使用量', '請求金額', '契約容量・電力', 'お客さま番号', '明細月'];
+  const votes = (label: string) => {
+    const c = new Map<string, number>();
+    for (const fields of results) for (const f of fields) if (f.label === label) c.set(f.value, (c.get(f.value) ?? 0) + 1);
+    return [...c].sort((a, b) => b[1] - a[1])[0];
+  };
   for (const fields of results) {
     for (const f of fields) {
       const cur = merged.get(f.label);
       if (cur === undefined || score(f.label, f.value) > score(f.label, cur)) merged.set(f.label, f.value);
     }
+  }
+  for (const label of VOTE) {
+    const top = votes(label);
+    // 2回以上同じ値が読めたものだけ、多数決を優先する
+    if (top && top[1] >= 2) merged.set(label, top[0]);
   }
   return withName([...merged].map(([label, value]) => ({ label, value })));
 }
@@ -556,21 +567,28 @@ function extractFromOne(text: string): BillField[] {
       }
       // 契約容量(要望: 「ご契約」の欄=契約容量)。「60 A」。0がOに読まれることがある
       let capEnd = -1;
+      let capStart = -1;
       {
         const m =
           flat.match(/ご?契約[^\dA-Za-z]{0,6}([0-9Oo]{2,3})\s?[AＡ](?![A-Za-z])/) ??
           flat.match(/(?<![\d.])(\d{1,3})\s*(kW|kVA)(?![A-Za-z])/i) ??
           flat.match(/(?<![\d.A-Za-z])([1-9][0-9Oo]|[1-9][0-9Oo]{2})\s?[AＡ](?![A-Za-z])/);
         if (m) capEnd = (m.index ?? 0) + m[0].length;
+        if (m) capStart = m.index ?? 0;
         if (m) put('契約容量・電力', m[2] ? `${m[1]}${m[2].replace(/^kw$/i, 'kW')}` : `${m[1].replace(/[Oo]/g, '0')}A`);
       }
       // 使用量(要望: 「ご使用量kWh」の欄)。項目名の後ろに数字が来る。読めないときは契約容量の行の次の数字
       {
         const m = flat.match(/使用.{0,2}量\s*[kKkＫ][wWＷ]?.{0,1}[hHnNｈ]?\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{1,5})(?!\d)/);
         let v = m?.[1];
-        if (!v) {
-          const after = capEnd >= 0 ? flat.slice(capEnd, capEnd + 40).match(/(?<![\d-])(\d{2,4})(?![\d-])/) : null;
-          v = after?.[1];
+        if (!v && capEnd >= 0) {
+          // 欄の並びで契約容量の前後どちらかに出る(読み方により順が入れ替わる)。日付(月・年の直後)・番号の一部は除く。
+          // 実写真(払込票)では「338 / 60 A」と「60 A / 338」の両方があった(要望: 精度向上)
+          const pick = (seg: string, last: boolean) => {
+            const all = [...seg.matchAll(/(?<![\d\-月年.,])(\d{2,4})(?![\d\-日月年.,])/g)].map((x) => x[1]);
+            return (last ? all[all.length - 1] : all[0]) as string | undefined;
+          };
+          v = pick(flat.slice(capEnd, capEnd + 30), false) ?? pick(flat.slice(Math.max(0, capStart - 14), capStart), true);
         }
         if (v) put('使用量', `${v} kWh`);
       }
@@ -589,18 +607,44 @@ function extractFromOne(text: string): BillField[] {
         if (start >= 0) {
           const addrParts: string[] = [];
           let name = '';
-          for (let i = start; i < Math.min(lines.length, start + 9); i++) {
+          // 住所らしい行だけ残す(読み崩れの文字・別の欄の文字を混ぜない。実写真で「問い合わせ先」などが混ざった)
+          const addrLike = (l: string, k: number) => {
+            const t = l.replace(/[|｜]/g, ' ').replace(/^[ぁ-んァ-ヶー]{1,3}\s+(?=[一-龥])/, '').trim();
+            if (/問い合わせ|カスタマー|名所|約場|場所|電話|0120|\d{2,4}-\d{2,4}-\d{3,4}/.test(t)) return '';
+            // 「に区」のような短い読み崩れは除く(数字を含むか、3文字以上の行だけ)
+            if (/[市区町村郡丁目番号棟階]|\d+\s*F|ビル|マンション|ハイツ|コーポ/.test(t) && !/^[ぁ-んァ-ヶー]+$/.test(t) && !/[(（](?!地)/.test(t) && (k === 0 || /\d/.test(t) || t.length >= 3)) return t;
+            // 市の直後の町名(新狭山など)は、漢字だけの短い行なら残す
+            return k <= 3 && /^[一-龥]{2,5}$/.test(t) ? t : '';
+          };
+          for (let i = start; i < Math.min(lines.length, start + 40); i++) {
             const l = lines[i];
-            if (/お支払人|氏名|期限|コンビニ/.test(l)) break;
+            if (/お支払人|氏名|期限|コンビニ/.test(l)) {
+              // 氏名の欄: 「お支払人氏名」の次の行から、「様」までのカタカナ・漢字の行をつなげて名義にする
+              // (実写真では「オーヒ゛ー / ウル / キジ゛ツト / 様」と1語ずつ別の行に読まれた)
+              const parts: string[] = [];
+              for (let j = i + (/氏名/.test(l) ? 1 : 0); j < Math.min(lines.length, i + 8); j++) {
+                const w = lines[j].replace(/[|｜'’゛゜]/g, '').trim();
+                if (/^[様殿]$/.test(w) || /[様殿]\s*$/.test(w)) {
+                  const last = w.replace(/\s*[様殿]\s*$/, '').trim();
+                  if (last) parts.push(last);
+                  break;
+                }
+                if (/^[ァ-ヶー一-龥々ぁ-ん\s]{1,12}$/.test(w) && !/期限|上記|お支払|コンビニ/.test(w)) parts.push(w);
+                else break;
+              }
+              if (parts.length && !name) name = parts.join(' ');
+              break;
+            }
             if (/[様殿]\s*$/.test(l)) {
               name = l.replace(/\s*[様殿]\s*$/, '').trim();
               break;
             }
-            addrParts.push(l);
+            const a = addrLike(l, i - start);
+            if (a) addrParts.push(a);
           }
           const addr = addrParts.join('').replace(/\s+/g, '').replace(/\(地\)|（地）/g, '');
           if (addr.length >= 4) put('住所', addr);
-          if (name && !/[|｜\d]/.test(name)) put('ご契約名義', name);
+          if (name && !/[|｜\d]/.test(name)) put('ご契約名義', name.replace(/\s+/g, ' '));
         }
         if (!out.some((f) => f.label === 'ご契約名義')) {
           const m = flat.match(/お支払人氏名\s*(\S[^様殿]{1,20}?)\s*[様殿]/);
