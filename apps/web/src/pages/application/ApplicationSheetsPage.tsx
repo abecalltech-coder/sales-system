@@ -382,7 +382,7 @@ function SheetEditor({
           </SectionBox>
 
           <SectionBox title="承認情報">
-            <ApprovalFields approval={d.data.approval ?? {}} plan={d.data.application.plan ?? ''} onChange={changeApproval} />
+            <ApprovalFields approval={d.data.approval ?? {}} plan={(d.data.juryoList[0] ?? d.data.doryokuList[0])?.plan ?? ''} onChange={changeApproval} />
           </SectionBox>
 
           {electricTypes.map((t) => {

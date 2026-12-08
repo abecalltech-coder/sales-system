@@ -23,7 +23,7 @@ export interface FieldDef {
   layout?: 'wide' | 'solo';
   /** 全体コピーに単独の行として出さない(キャンペーンはプランの後ろに付けるため) */
   noCopyLine?: boolean;
-  /** 入力画面には出さない(電気情報のプランは申込情報へ移したが、全体コピーの電気情報には今までどおり出すため) */
+  /** 入力画面には出さない */
   editHidden?: boolean;
 }
 
@@ -66,9 +66,6 @@ export const APPLICATION_FIELDS: FieldDef[] = [
   { key: 'callbackTime', label: '後確希望時間', bullet: true },
   { key: 'callbackContact', label: '後確連絡先', gapBefore: true },
   { key: 'smsTo', label: 'SMS送付先' },
-  // 電気情報から移動(要望)。申し込みプラン+キャンペーンは全体コピーの電気情報の行に出す
-  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo', noCopyLine: true },
-  { key: 'campaign', label: 'キャンペーン', kind: 'select', options: CAMPAIGNS, noCopyLine: true },
   // 支払い方法・獲得種別(要望)。全体コピーでは投入コードの下に出す
   { key: 'payMethod', label: '支払い方法', kind: 'select', options: PAY_METHODS, noCopyLine: true },
   { key: 'acquireType', label: '獲得種別', kind: 'select', options: ACQUIRE_TYPES, noCopyLine: true },
@@ -82,7 +79,9 @@ const ELECTRIC_COMMON: FieldDef[] = [
   { key: 'capacity', label: '契約容量', layout: 'solo' },
   { key: 'holder', label: '電気契約名義' },
   { key: 'holderKana', label: '電気契約名義(フリガナ)' },
-  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo', editHidden: true },
+  // 申し込みプラン・キャンペーンは従量・動力ごとに入力する(要望。一度申込情報へ移したが戻した)
+  { key: 'plan', label: '申し込みプラン', kind: 'planSelect', layout: 'solo' },
+  { key: 'campaign', label: 'キャンペーン', kind: 'select', options: CAMPAIGNS, noCopyLine: true },
 ];
 
 export const JURYO_FIELDS: FieldDef[] = [
@@ -160,18 +159,21 @@ export function normalizeSheetData(raw: Partial<SheetData> | null | undefined): 
   };
   const juryoList = list('juryo');
   const doryokuList = list('doryoku');
-  // プラン・キャンペーン・供給管理費は申込情報/承認情報へ移動(要望)。以前の保存データは最初の契約の値を引き継ぎ、契約側からは外す
-  const application: Section = { ...(d.application ?? {}) };
+  // 供給管理費は承認情報へ移動(要望)。以前の保存データは最初の契約の値を引き継ぎ、契約側からは外す。
+  // プラン・キャンペーンは従量・動力ごとの入力に戻した(要望)。申込情報へ移していた間に保存した値は、プランが空の契約へ戻す
+  const { plan: appPlan, campaign: appCampaign, ...application } = { ...(d.application ?? {}) } as Section;
   const approval: Section = { ...(d.approval ?? {}) };
-  const strip = (arr: Section[]) =>
+  const fix = (arr: Section[]) =>
     arr.map((c) => {
-      if (c.plan && !application.plan) application.plan = c.plan;
-      if (c.campaign && !application.campaign) application.campaign = c.campaign;
       if (c.mgmtFee && !approval.mgmtFee) approval.mgmtFee = c.mgmtFee;
-      const { plan: _p, campaign: _c, mgmtFee: _m, ...rest } = c;
+      const { mgmtFee: _m, ...rest } = c;
+      if (!rest.plan && appPlan) {
+        rest.plan = appPlan;
+        if (!rest.campaign && appCampaign) rest.campaign = appCampaign;
+      }
       return rest;
     });
-  return { application, hasContact: !!d.hasContact, contact: d.contact ?? {}, approval, juryoList: strip(juryoList), doryokuList: strip(doryokuList) };
+  return { application, hasContact: !!d.hasContact, contact: d.contact ?? {}, approval, juryoList: fix(juryoList), doryokuList: fix(doryokuList) };
 }
 
 /** 郵便番号は「123-4567」に整える */
@@ -267,9 +269,9 @@ export function sheetText(sheet: { inputCode: string | null; hasJuryo: boolean; 
     head.push(`${it.label}：${amt ? `${amt}円` : '有'}`);
   }
   const parts = [head.join('\n'), applicationText];
-  // 電気情報の「申し込みプラン」は申込情報のプラン+キャンペーンを出す(全体コピーの書式は今までどおり)
+  // 電気情報の「申し込みプラン」は、その契約のプラン+キャンペーンを出す(全体コピーの書式は今までどおり)
   const add = (title: string, fields: FieldDef[], list: Section[]) =>
-    list.forEach((s, i) => parts.push(sectionText(list.length > 1 ? `${title}${i + 1}` : title, fields, { ...s, plan: app.plan ?? s.plan ?? '', campaign: app.campaign ?? s.campaign ?? '' })));
+    list.forEach((s, i) => parts.push(sectionText(list.length > 1 ? `${title}${i + 1}` : title, fields, s)));
   if (sheet.hasJuryo) add('従量情報', JURYO_FIELDS, data.juryoList.length ? data.juryoList : [{}]);
   if (sheet.hasDoryoku) add('動力情報', DORYOKU_FIELDS, data.doryokuList.length ? data.doryokuList : [{ powerFactor: '90' }]);
   return parts.join('\n\n');
