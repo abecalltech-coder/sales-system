@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -11,6 +11,8 @@ const POINT_KEY = '地点番号';
 const CB_SOURCE = { column: '解約金補填（既契約）＋CB', category: '既契約違約金' } as const;
 /** 備考の内訳(自動)の目印。これで始まる備考だけ自動で書き直し、人が書いた備考は残す */
 const MEMO_MARK = '【内訳】';
+/** 以前の自動作成の備考(これも自動の備考として内訳に書き換える) */
+const LEGACY_MEMO = 'ET実績の「';
 
 /** "¥12,000" "12000円" "１２，０００" → 12000。数字が無い・0以下は null */
 function parseYen(v: unknown): number | null {
@@ -42,12 +44,32 @@ function cleanValues(input: Record<string, unknown>): Record<string, string> {
 }
 
 @Injectable()
-export class EtEntriesService {
+export class EtEntriesService implements OnApplicationBootstrap {
+  private readonly log = new Logger(EtEntriesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
     private readonly dealSync: DealSyncService,
   ) {}
+
+  /**
+   * 起動後しばらくしてから、全月のET実績からCB管理を一度つくり直す(要望: すでにある案件の備考・部署・担当者も反映する)。
+   * 起動を待たせないよう await せずに裏で動かす(ヘルスチェックに間に合わなくなるため)。何度動いても結果は同じ。
+   */
+  onApplicationBootstrap() {
+    setTimeout(() => {
+      void this.resyncAllCb().catch((e) => this.log.warn(`CB管理の再反映に失敗: ${e instanceof Error ? e.message : e}`));
+    }, 60_000);
+  }
+
+  private async resyncAllCb() {
+    const all = await this.prisma.etEntry.findMany({ where: { deletedAt: null } });
+    const withAmount = all.filter((e) => parseYen((e.values as Record<string, unknown>)[CB_SOURCE.column]));
+    if (withAmount.length === 0) return;
+    const n = await this.syncCbCases(withAmount.map((e) => ({ id: e.id, periodMonth: e.periodMonth, values: e.values })), 'system', all);
+    this.log.log(`CB管理の再反映: ${n}件を更新`);
+  }
 
   async list(periodMonth: string) {
     const items = await this.prisma.etEntry.findMany({
@@ -63,8 +85,23 @@ export class EtEntriesService {
    * 1店舗1案件(sourceKey=et:<月>:<店舗名>)。すでにある案件は人が直した値を残し、CB金額と自動の内訳だけ合わせる。
    * 以前の「1行1案件」(et:<行ID>:existing)の案件は、同じ店舗のものを1つに寄せる。金額が消えても案件は消さない。
    */
-  private async syncCbCases(rows: { id: string; periodMonth: string; values: unknown }[], userId: string) {
+  private async syncCbCases(
+    rows: { id: string; periodMonth: string; values: unknown }[],
+    userId: string,
+    preloaded?: { id: string; periodMonth: string; values: unknown }[],
+  ) {
     let touched = 0;
+    // 同じ店舗名の案件がすでにある(月・作り方が違っても)なら、すでに入っている方を優先して新しく作らない(要望)
+    const aliveCases = await this.prisma.cbCase.findMany({ where: { deletedAt: null } });
+    const monthRows = new Map<string, { id: string; periodMonth: string; values: unknown }[]>();
+    const rowsOfMonth = async (m: string) => {
+      let list = monthRows.get(m);
+      if (!list) {
+        list = preloaded ? preloaded.filter((e) => e.periodMonth === m) : await this.prisma.etEntry.findMany({ where: { periodMonth: m, deletedAt: null } });
+        monthRows.set(m, list);
+      }
+      return list;
+    };
     const done = new Set<string>();
     for (const r of rows) {
       const store = String((r.values as Record<string, unknown>)['店舗名'] ?? '').trim();
@@ -75,9 +112,7 @@ export class EtEntriesService {
       done.add(sourceKey);
 
       // 同じ月・同じ店舗名の行をすべて見て合計する
-      const sameStore = (
-        await this.prisma.etEntry.findMany({ where: { periodMonth: r.periodMonth, deletedAt: null } })
-      ).filter((e) => normStore(String((e.values as Record<string, unknown>)['店舗名'] ?? '')) === norm);
+      const sameStore = (await rowsOfMonth(r.periodMonth)).filter((e) => normStore(String((e.values as Record<string, unknown>)['店舗名'] ?? '')) === norm);
       const amounts = sameStore.map((e) => parseYen((e.values as Record<string, unknown>)[CB_SOURCE.column])).filter((n): n is number => !!n);
       if (amounts.length === 0) continue;
       const total = amounts.reduce((a, b) => a + b, 0);
@@ -115,7 +150,22 @@ export class EtEntriesService {
         }
       }
       if (!existing) {
-        await this.prisma.cbCase.create({
+        // 同じ店舗名の案件がすでにある: 入っている方を優先(金額・備考・ステータスは触らず、空の項目だけ足す)
+        const dup = aliveCases.find((c) => normStore(c.caseName) === norm);
+        if (dup) {
+          const fill: Prisma.CbCaseUpdateInput = {};
+          if (!dup.applicationNo && applicationNo) fill.applicationNo = applicationNo;
+          if (!dup.contractDate && contractDate) fill.contractDate = contractDate;
+          if (!dup.mcDate && mcDate) fill.mcDate = mcDate;
+          if (!dup.department && department) fill.department = department;
+          if (!dup.closer && closer) fill.closer = closer;
+          if (Object.keys(fill).length > 0) {
+            await this.prisma.cbCase.update({ where: { id: dup.id }, data: { ...fill, version: { increment: 1 } } });
+            touched += 1;
+          }
+          continue;
+        }
+        const created = await this.prisma.cbCase.create({
           data: {
             sourceKey,
             caseName: store,
@@ -128,17 +178,18 @@ export class EtEntriesService {
             department: department || null,
             closer: closer || null,
             memo: breakdown,
-            createdBy: userId,
-            updatedBy: userId,
+            createdBy: userId === 'system' ? null : userId,
+            updatedBy: userId === 'system' ? null : userId,
           },
         });
+        aliveCases.push(created);
         touched += 1;
         continue;
       }
       if (existing.deletedAt) continue; // 人が削除した案件は作り直さない
       const data: Prisma.CbCaseUpdateInput = {};
       if (existing.cbAmount !== total) data.cbAmount = total;
-      if (!existing.memo || existing.memo.startsWith(MEMO_MARK)) {
+      if (!existing.memo || existing.memo.startsWith(MEMO_MARK) || existing.memo.startsWith(LEGACY_MEMO)) {
         if (existing.memo !== breakdown) data.memo = breakdown;
       }
       if (!existing.caseName && store) data.caseName = store;
@@ -148,7 +199,7 @@ export class EtEntriesService {
       if (!existing.department && department) data.department = department;
       if (!existing.closer && closer) data.closer = closer;
       if (Object.keys(data).length > 0) {
-        await this.prisma.cbCase.update({ where: { id: existing.id }, data: { ...data, updatedBy: userId, version: { increment: 1 } } });
+        await this.prisma.cbCase.update({ where: { id: existing.id }, data: { ...data, updatedBy: userId === 'system' ? null : userId, version: { increment: 1 } } });
         touched += 1;
       }
     }
@@ -197,7 +248,8 @@ export class EtEntriesService {
       const pk = normPoint(values[POINT_KEY]);
       const hit = pk ? pastedByPoint.get(pk) : undefined;
       if (hit) {
-        Object.assign(hit, values);
+        // 同じ地点番号が重複していたら、先に入っている方を優先(空の欄だけ後の行で足す)
+        for (const [k, v] of Object.entries(values)) if (hit[k] === undefined) hit[k] = v;
         continue;
       }
       pasted.push(values);
