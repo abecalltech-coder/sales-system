@@ -123,7 +123,7 @@ export function AppointerSheet({
   const dateCol: Column<SheetRow> = {
     key: 'date',
     label: '日付',
-    width: isPhone ? (tab === 'budget' ? 64 : 50) : 56,
+    width: isPhone ? (tab === 'budget' ? 64 : 50) : 48,
     locked: true,
     render: (r) => {
       if (r.kind !== 'day') return <b style={{ fontSize: 11 }}>{r.label}</b>;
@@ -144,7 +144,7 @@ export function AppointerSheet({
   const dowCol: Column<SheetRow> = {
     key: 'dow',
     label: '曜',
-    width: 36,
+    width: 30,
     locked: true,
     render: (r) => {
       if (r.kind !== 'day') return null;
@@ -156,7 +156,7 @@ export function AppointerSheet({
   const workCol: Column<SheetRow> = {
     key: 'work',
     label: '稼働時間',
-    width: 54,
+    width: 50,
     locked: true,
     render: (r) => {
       if (r.kind !== 'day') {
@@ -196,7 +196,7 @@ export function AppointerSheet({
   const seatCol: Column<SheetRow> = {
     key: 'seats',
     label: '席数',
-    width: 46,
+    width: 40,
     locked: true,
     render: (r) => {
       const m = r.kind === 'day' ? valueOf(r.date!, 'WORK_MINUTES') : workSum(r);
@@ -290,10 +290,10 @@ export function AppointerSheet({
   const funnelCol = (f: (typeof ENTRY_ITEMS)[number]): Column<SheetRow> => ({
     key: f.key,
     label: f.label,
-    width: isPhone ? 42 : 72,
+    width: isPhone ? 42 : 58,
     locked: true,
     group: isPhone ? undefined : { key: 'funnel', label: '日々の入力(件数)', background: 'var(--color-subtle)' },
-    renderHeader: () => <span style={{ fontWeight: 700 }}>{isPhone ? f.short : f.label}</span>,
+    renderHeader: () => <span style={{ fontWeight: 700, whiteSpace: 'normal', lineHeight: 1.15 }}>{isPhone ? f.short : f.label}</span>,
     render: (r) => {
       if (r.kind !== 'day') {
         if (r.days.every((d) => d > today)) return <span data-cell-readonly />;
