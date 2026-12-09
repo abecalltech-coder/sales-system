@@ -296,6 +296,7 @@ export function AppointmentsListPage() {
     },
     textColumn('apStaffName', 'AP', 80),
     selectColumn('preConfirmStatusId', '前確', preConfirmOptions, 90),
+    textColumn('simplePreConfirm', '簡易前確', 90),
     selectColumn('preContactStatusId', '前連担当', preContactOptions, 100),
     selectColumn('closerStatusId', 'CL', closerOptions, 90),
     {

@@ -485,6 +485,7 @@ model Appointment {
   funfoStatusId                      String? // funfo(StatusMaster category=APPOINTMENT_FUNFO_STATUS)
   funfoLostReasonStatusId            String? // funfo失注理由(StatusMaster category=APPOINTMENT_FUNFO_LOST_REASON)
 
+  simplePreConfirm                   String? // 簡易前確(元データの列。前確の右。自由入力)
   deductionNote                      String? // ※減算※
   consentFormTypeStatusId            String? // 同意書種別(StatusMaster category=APPOINTMENT_CONSENT_FORM_TYPE)
   acquiredCompanyName                String? // 獲得社名

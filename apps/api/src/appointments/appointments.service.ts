@@ -685,6 +685,7 @@ export class AppointmentsService {
           funfoProposed: dto.funfoProposed,
           funfoStatusId: dto.funfoStatusId,
           funfoLostReasonStatusId: dto.funfoLostReasonStatusId,
+          simplePreConfirm: dto.simplePreConfirm,
           deductionNote: dto.deductionNote,
           consentFormTypeStatusId: dto.consentFormTypeStatusId,
           deliveryMethodStatusId: dto.deliveryMethodStatusId,
@@ -737,7 +738,7 @@ export class AppointmentsService {
       'apStaffName', 'preConfirmStatusId', 'preContactStatusId', 'closerStatusId', 'hook', 'department', 'memo', 'industry',
       'typeStatusId', 'listName', 'acquisitionMethodStatusId', 'proposalLocation', 'existingContract',
       'anshinBizStatusId', 'anshinBizLostReasonStatusId', 'mobileStatusId', 'mobileLostReasonStatusId',
-      'funfoStatusId', 'funfoLostReasonStatusId', 'deductionNote', 'consentFormTypeStatusId',
+      'funfoStatusId', 'funfoLostReasonStatusId', 'simplePreConfirm', 'deductionNote', 'consentFormTypeStatusId',
       'deliveryMethodStatusId', 'deliveryStatusStatusId', 'specialNotes',
     ]) {
       set(k, (d[k] as string | undefined) ?? null);

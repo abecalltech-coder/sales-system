@@ -91,6 +91,7 @@ export const FIELD_LABELS: Record<string, string> = {
   funfoProposed: 'funfo(提案)',
   funfoStatusId: 'funfo',
   funfoLostReasonStatusId: 'funfo失注理由',
+  simplePreConfirm: '簡易前確',
   deductionNote: '※減算※',
   consentFormTypeStatusId: '同意書種別',
   acquiredCompanyName: '獲得社名',

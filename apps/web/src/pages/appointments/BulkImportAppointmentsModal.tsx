@@ -15,6 +15,7 @@ const HEADER_LABELS = {
   meetingTime: '商談時間',
   ap: 'AP',
   preConfirm: '前確',
+  simplePreConfirm: '簡易前確',
   preContact: '前連担当',
   closer: 'CL',
   hook: 'フック',
@@ -320,6 +321,8 @@ export function BulkImportAppointmentsModal({
           const id = await resolveStatusId('APPOINTMENT_FUNFO_LOST_REASON', funfoLostReason);
           if (id) values.funfoLostReasonStatusId = id;
         }
+        const simplePreConfirm = get('simplePreConfirm');
+        if (simplePreConfirm) values.simplePreConfirm = simplePreConfirm;
         const deductionNote = get('deductionNote');
         if (deductionNote) values.deductionNote = deductionNote;
         const consentFormType = get('consentFormType');

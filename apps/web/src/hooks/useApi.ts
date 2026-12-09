@@ -193,6 +193,7 @@ export interface AppointmentListItem {
   funfoProposed: boolean;
   funfoStatusId: string | null;
   funfoLostReasonStatusId: string | null;
+  simplePreConfirm: string | null;
   deductionNote: string | null;
   consentFormTypeStatusId: string | null;
   acquiredCompanyName: string | null;

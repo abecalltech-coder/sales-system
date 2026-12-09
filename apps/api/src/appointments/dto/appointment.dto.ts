@@ -81,6 +81,7 @@ export class UpdateAppointmentDto {
   @IsOptional() @IsString() funfoStatusId?: string;
   @IsOptional() @IsString() funfoLostReasonStatusId?: string;
 
+  @IsOptional() @IsString() simplePreConfirm?: string;
   @IsOptional() @IsString() deductionNote?: string;
   @IsOptional() @IsString() consentFormTypeStatusId?: string;
   @IsOptional() @IsString() acquiredCompanyName?: string;
@@ -138,6 +139,7 @@ export class CreateAppointmentBulkRowDto {
   @IsOptional() @IsBoolean() funfoProposed?: boolean;
   @IsOptional() @IsString() funfoStatusId?: string;
   @IsOptional() @IsString() funfoLostReasonStatusId?: string;
+  @IsOptional() @IsString() simplePreConfirm?: string;
   @IsOptional() @IsString() deductionNote?: string;
   @IsOptional() @IsString() consentFormTypeStatusId?: string;
   @IsOptional() @IsString() deliveryMethodStatusId?: string;
