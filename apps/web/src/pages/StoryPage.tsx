@@ -32,7 +32,7 @@ export function StoryPage() {
           </div>
         </div>
         <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '0 0 10px' }}>
-          数字はすべて手打ち(前日までが実績・今日以降は予定)。日付を押すと灰色(休み)に切り替え。月目標は各表の一番下の「あるべき姿」の枠に入れます
+          トスアップ・アポイント・重説OK・ETは実績から自動で入ります(青い数字。手打ちで直せて、消すと自動に戻ります)。商談実施・マッチングは手打ち(前日までが実績・今日以降は予定)。日付を押すと灰色(休み)に切り替え。月目標は各表の一番下の「あるべき姿」の枠に入れます
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
           {list.length === 0 && <p style={{ fontSize: 13, color: 'var(--color-text-faint)' }}>部署(CH東・CH西・CT東)が見つかりません</p>}

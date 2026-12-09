@@ -20,6 +20,7 @@ const RED = '2px solid #d32f2f';
  * - 実績 = 週小計(今日までの合計)/合計(累計)
  * - ストーリー = 週小計(実績+今後の予定)/当初合計(その累計)/あるべき姿(月の目標÷月の稼働日数×その週までの稼働日数)
  * - あるべき姿は一番下の週の枠に月の目標を打つ(他の週は自動)
+ * トスアップ/アポイント/重説OK/ET は実績から自動で入る(手打ちで直せる。手打ちを消すと自動に戻る)。商談実施/マッチングは手打ち。
  * 数字は個人別数値の部署ストーリーとは別(同じ表 DepartmentStoryValue の sd:/sg:/st: セル)。
  */
 
@@ -29,6 +30,7 @@ const ROWS = [
   { key: 'MEETING', label: '商談実施数' },
   { key: 'JUSETSU_OK', label: '重説OK数' },
   { key: 'ET', label: 'ET数' },
+  { key: 'MATCHING', label: 'マッチング数' },
 ] as const;
 type RowKey = (typeof ROWS)[number]['key'];
 
@@ -39,6 +41,8 @@ interface StoryData {
   month: string;
   days: string[];
   values: Record<string, { value: number; version: number }>;
+  /** 自動で拾った日別の数字(トス実績・アポ実績・ET実績)。手打ちがあれば手打ちを優先 */
+  auto?: Record<string, number>;
 }
 
 /** 日曜始まりの週に分ける。月の外の日は null */
@@ -144,9 +148,12 @@ export function StoryTable({ departmentIds, month, color }: { departmentIds: str
   if (isLoading) return <p style={{ fontSize: 13, color: 'var(--color-text-faint)' }}>読み込み中...</p>;
   if (error || !data || datas.length !== departmentIds.length) return <p style={{ fontSize: 13, color: 'var(--color-danger)' }}>{error instanceof ApiError ? error.message : '読み込めませんでした'}</p>;
 
-  const sumOf = (cell: string) => datas.reduce((a, x) => a + (x.values[cell]?.value ?? 0), 0);
-  const has = (cell: string) => datas.some((x) => x.values[cell]);
-  const text = (cell: string) => (editable ? (drafts[cell] ?? (data.values[cell] ? String(data.values[cell].value) : '')) : has(cell) ? String(sumOf(cell)) : '');
+  /** 手打ちがあれば手打ち、無ければ自動の数字(0件の日は自動の数字を出さない) */
+  const valueOf = (x: StoryData, cell: string): number | undefined => x.values[cell]?.value ?? x.auto?.[cell];
+  const sumOf = (cell: string) => datas.reduce((a, x) => a + (valueOf(x, cell) ?? 0), 0);
+  const has = (cell: string) => datas.some((x) => valueOf(x, cell) !== undefined);
+  const isAuto = (cell: string) => editable && drafts[cell] === undefined && !data.values[cell] && data.auto?.[cell] !== undefined;
+  const text = (cell: string) => (editable ? (drafts[cell] ?? (valueOf(data, cell) !== undefined ? String(valueOf(data, cell)) : '')) : has(cell) ? String(sumOf(cell)) : '');
   const num = (cell: string) => Number(text(cell) || 0);
   const dayCell = (d: string, m: RowKey) => `sd:${d}:${m}`;
   const goalCell = (m: RowKey) => `st:${m}`;
@@ -199,6 +206,8 @@ export function StoryTable({ departmentIds, month, color }: { departmentIds: str
         padding: '4px 2px',
         fontSize: 12,
         fontWeight: bold ? 700 : 600,
+        // 自動で入った数字は少し薄い青(手打ちすると黒に変わる)
+        color: isAuto(cell) ? '#1d5fb8' : undefined,
         border: 'none',
         background: bg,
         borderRadius: 0,
@@ -334,7 +343,7 @@ export function StoryTable({ departmentIds, month, color }: { departmentIds: str
                           {editable ? (
                             input(dayCell(d, r.key), isGray(d) ? GRAY : d < today && text(dayCell(d, r.key)) !== '' ? ACTUAL : 'transparent')
                           ) : (
-                            <div style={{ padding: '4px 2px', fontWeight: 600, background: isGray(d) ? GRAY : d < today && text(dayCell(d, r.key)) !== '' ? ACTUAL : 'transparent' }}>{text(dayCell(d, r.key))}</div>
+                            <div style={{ padding: '4px 2px', fontWeight: 600, color: undefined, background: isGray(d) ? GRAY : d < today && text(dayCell(d, r.key)) !== '' ? ACTUAL : 'transparent' }}>{text(dayCell(d, r.key))}</div>
                           )}
                         </td>
                       ) : (

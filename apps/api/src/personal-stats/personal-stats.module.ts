@@ -78,6 +78,28 @@ const matches = (opt: { internalCode: string; displayName: string } | undefined,
   !!opt && (codes.includes(opt.internalCode) || names.includes(opt.displayName.trim()));
 const jstDateKey = (d: Date) => new Date(d.getTime() + JST_OFFSET_MS).toISOString().slice(0, 10);
 
+/** "2026/12/3" "12/3" "12月3日" → "2026-12-03"。年が無ければシートの月の年(ET実績の日付の文字用) */
+function parseSheetDay(v: unknown, month: string): string | null {
+  const t = (typeof v === 'string' ? v : '').normalize('NFKC');
+  if (!t) return null;
+  const full = t.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  const short = t.match(/(\d{1,2})\D+(\d{1,2})/);
+  const [y, m, d] = full ? [full[1], full[2], full[3]] : short ? [month.slice(0, 4), short[1], short[2]] : [null, null, null];
+  if (!y || Number(m) < 1 || Number(m) > 12 || Number(d) < 1 || Number(d) > 31) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** 部署の文字の照合: 全角半角・空白・大文字小文字を無視して同じ、または 会社(CH/CT)と 東/西 が同じ(ET実績集計と同じ見分け方) */
+function sameDepartmentName(label: string | null | undefined, name: string): boolean {
+  const a = norm(label).toUpperCase();
+  const b = norm(name).toUpperCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const co = (x: string) => x.match(/^(CH|CT)/)?.[1];
+  const side = (x: string) => (x.includes('東') ? '東' : x.includes('西') ? '西' : '');
+  return !!co(a) && co(a) === co(b) && side(a) === side(b);
+}
+
 class GetSheetQuery {
   @IsString() userId!: string;
   @Matches(PERIOD_RE) month!: string;
@@ -113,7 +135,7 @@ class SaveTargetDto {
 }
 
 /** 部署ストーリーの行(要望: トスアップ・アポイント・商談実施・成約法人・重説OK・ET) */
-export const STORY_METRICS = ['TOSS_UP', 'APPOINTMENT', 'MEETING', 'CONTRACT_CORP', 'JUSETSU_OK', 'ET'];
+export const STORY_METRICS = ['TOSS_UP', 'APPOINTMENT', 'MEETING', 'CONTRACT_CORP', 'JUSETSU_OK', 'ET', 'MATCHING'];
 const STORY_DATE = '\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])';
 const STORY_CELL_RE = new RegExp(
   `^((d:${STORY_DATE}|w:[0-5]|m):(${STORY_METRICS.join('|')})` +
@@ -350,7 +372,49 @@ export class PersonalStatsService {
     const rows = await this.prisma.departmentStoryValue.findMany({ where: { departmentId, month } });
     const values: Record<string, { value: number; version: number }> = {};
     for (const r of rows) values[r.cell] = { value: r.value, version: r.version };
-    return { month, days: periodMonthDays(month), values };
+    return { month, days: periodMonthDays(month), values, auto: await this.storyAuto(departmentId, month) };
+  }
+
+  /**
+   * ストーリーの自動の数字(要望: トス・アポ・重説OK・ET はできるだけ自動で拾う。手打ちがあれば画面側で手打ちを優先)。
+   * セル名は手打ちと同じ `sd:日付:項目`。部署は部署名で照合(トス実績・アポ実績・ET実績の「部署」の文字)。
+   * - トスアップ: トス実績のトス日(receivedAt)がその日の件数
+   * - アポイント: アポ実績のアポ日(createdAt)がその日の件数
+   * - 重説OK / ET: ET実績の「重説OK日」「ET日」がその日の件数(地点番号ごとに1件、地点番号が無い行は行ごとに1件)
+   */
+  private async storyAuto(departmentId: string, month: string): Promise<Record<string, number>> {
+    const dept = await this.prisma.department.findUnique({ where: { id: departmentId }, select: { name: true } });
+    if (!dept) return {};
+    const same = (label: string | null | undefined) => sameDepartmentName(label, dept.name);
+    const { start, end } = periodMonthRange(month);
+    const inRange = { gte: start, lt: end };
+    const [tosses, apos, etRows] = await Promise.all([
+      this.prisma.tossCase.findMany({ where: { deletedAt: null, receivedAt: inRange }, select: { receivedAt: true, department: true } }),
+      this.prisma.appointment.findMany({ where: { deletedAt: null, createdAt: inRange }, select: { createdAt: true, department: true } }),
+      this.prisma.etEntry.findMany({ where: { periodMonth: month, deletedAt: null }, select: { id: true, values: true } }),
+    ]);
+    const out: Record<string, number> = {};
+    const bump = (day: string, key: string) => {
+      const cell = `sd:${day}:${key}`;
+      out[cell] = (out[cell] ?? 0) + 1;
+    };
+    for (const t of tosses) if (same(t.department)) bump(jstDateKey(t.receivedAt), 'TOSS_UP');
+    for (const a of apos) if (same(a.department)) bump(jstDateKey(a.createdAt), 'APPOINTMENT');
+    const seen = new Set<string>();
+    for (const r of etRows) {
+      const v = (r.values ?? {}) as Record<string, unknown>;
+      if (!same(typeof v['部署'] === 'string' ? v['部署'] : null)) continue;
+      const point = norm(typeof v['地点番号'] === 'string' ? v['地点番号'] : '');
+      for (const [col, key] of [['重説OK日', 'JUSETSU_OK'], ['ET日', 'ET']] as const) {
+        const day = parseSheetDay(v[col], month);
+        if (!day || !day.startsWith(month)) continue;
+        const uniq = `${key}|${day}|${point || r.id}`;
+        if (seen.has(uniq)) continue;
+        seen.add(uniq);
+        bump(day, key);
+      }
+    }
+    return out;
   }
 
   /** 部署ストーリーのセルの保存(日別と同じく version で重なりを検出) */
