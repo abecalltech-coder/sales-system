@@ -10,6 +10,15 @@ import { mergeImported } from './import-merge';
 const USER_OTHER = '__other__';
 
 const nk = (v: unknown) => (typeof v === 'string' ? v.normalize('NFKC').replace(/\s/g, '') : '');
+/**
+ * 名義・店舗名の照合用(要望: 案件の重複をなくす)。株式会社/(株)/有限会社 などの書き方の違い、空白・記号・大文字小文字の違いを無視する。
+ * 表示する値は変えない(突き合わせの比較にだけ使う)。
+ */
+const nm = (v: unknown) =>
+  nk(v)
+    .toLowerCase()
+    .replace(/株式会社|有限会社|合同会社|合資会社|一般社団法人|\(株\)|\(有\)|\(合\)|㈱|㈲|\(同\)/g, '')
+    .replace(/[()（）「」『』【】・･.,、。\-‐−ー―～~]/g, '');
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
 /** 地点番号セルを番号ごとに分ける(web の splitNumbers と同じ) */
@@ -141,12 +150,24 @@ export class DealSyncService {
       return raw;
     };
 
-    const groups = new Map<string, Group>();
-    const keyOf = (v: Record<string, string>) => {
-      const holder = nk(v.application_name);
-      if (holder) return `name:${holder}`;
-      if (nk(v.application_number)) return `no:${nk(v.application_number)}`;
-      return nk(v.case_name) ? `shop:${nk(v.case_name)}` : '';
+    // 同じ案件の行は1つの組にまとめる(要望: 重複させない)。
+    // 申込名義 → 申込番号 → (名義も番号も無い行は)同じ店舗名の組、の順で探す。
+    const groups: Group[] = [];
+    const gName = new Map<string, Group>();
+    const gNo = new Map<string, Group>();
+    const gShop = new Map<string, Group>();
+    const register = (g: Group) => {
+      const name = nm(g.values.application_name);
+      const no = nk(g.values.application_number);
+      const shop = nm(g.values.case_name);
+      if (name && !gName.has(name)) gName.set(name, g);
+      if (no && !gNo.has(no)) gNo.set(no, g);
+      if (shop && !gShop.has(shop)) gShop.set(shop, g);
+    };
+    const findGroup = (v: Record<string, string>): Group | undefined => {
+      const name = nm(v.application_name);
+      const no = nk(v.application_number);
+      return (name && gName.get(name)) || (no && gNo.get(no)) || (!name && !no ? gShop.get(nm(v.case_name)) : undefined) || undefined;
     };
     const addTo = (g: Group, values: Record<string, string>) => {
       for (const [k, v] of Object.entries(values)) if (!g.values[k]) g.values[k] = v;
@@ -167,25 +188,26 @@ export class DealSyncService {
         if (c.src === '地点番号') points = splitNumbers(original).length || 1;
       }
       if (Object.keys(values).length === 0) continue;
-      const k = keyOf(values);
-      if (!k) continue;
+      if (!nm(values.application_name) && !nk(values.application_number) && !nm(values.case_name)) continue;
       const isEt = str(src['進捗']) === 'ET';
       const restore = !!restoreRowIds?.has(row.id);
-      const g = groups.get(k);
-      if (!g) groups.set(k, { values, points, sources: new Set(['et']), hasEt: isEt, restore });
-      else {
+      const g = findGroup(values);
+      if (!g) {
+        const ng: Group = { values, points, sources: new Set(['et']), hasEt: isEt, restore };
+        groups.push(ng);
+        register(ng);
+      } else {
         addTo(g, values);
         g.points += points;
         g.hasEt ||= isEt;
         g.restore ||= restore;
         // 進捗は ET の行を優先(案件管理に入るのは ET になった案件だけ)
         if (isEt && values.status) g.values.status = values.status;
+        register(g); // 後から分かった番号・店舗名でも同じ組を見つけられるように
       }
     }
 
     // アポ実績(ET・成約): 店舗名が同じ案件へ。ET実績にある項目は ET実績を優先して、空の項目だけ足す
-    const byShop = new Map<string, Group>();
-    for (const g of groups.values()) if (nk(g.values.case_name)) byShop.set(nk(g.values.case_name), g);
     for (const a of apos) {
       const values: Record<string, string> = {};
       const put = async (key: string, raw: string | null | undefined) => {
@@ -203,42 +225,45 @@ export class DealSyncService {
       await put('address', a.address);
       await put('contact', a.phone);
       if (!values.case_name) continue;
-      const g = byShop.get(nk(a.shop));
+      const g = gShop.get(nm(a.shop));
       if (g) {
         addTo(g, values);
         g.sources.add('apo');
         g.hasEt ||= a.progress === 'ET';
       } else {
         const ng: Group = { values, points: 0, sources: new Set(['apo']), hasEt: a.progress === 'ET', restore: false };
-        groups.set(`shop:${nk(a.shop)}`, ng);
-        byShop.set(nk(a.shop), ng);
+        groups.push(ng);
+        register(ng);
       }
     }
 
-    // 既存の案件(同じ月、または月の無い以前の案件)と突き合わせて、追記か新規作成
-    const existing = await this.prisma.deal.findMany({
-      where: { deletedAt: null, OR: [{ periodMonth }, { periodMonth: null }] },
-      orderBy: [{ createdAt: 'asc' }],
-    });
+    // 既存の案件と突き合わせて、追記か新規作成。
+    // 申込名義・申込番号は「別の月の案件」とも照合する(同じ名義の案件が月をまたいで2つできるのを防ぐ。要望: 重複しない)。
+    // 店舗名だけの照合は、これまでどおり同じ月(または月の無い以前の案件)だけ(同じ店舗の別の商談を巻き込まないため)。
+    const existingAll = await this.prisma.deal.findMany({ where: { deletedAt: null }, orderBy: [{ createdAt: 'asc' }] });
+    const inScope = (d: { periodMonth: string | null }) => d.periodMonth === periodMonth || d.periodMonth === null;
+    // 同じ月の案件を先に見つけられるよう、同じ月・月なし → 他の月 の順に並べる(同順位は作成が古い順)
+    const existing = [...existingAll.filter(inScope), ...existingAll.filter((d) => !inScope(d))];
     // 人が削除した案件も照合に使い、作り直さない
-    const deleted = await this.prisma.deal.findMany({ where: { deletedAt: { not: null }, periodMonth }, select: { values: true } });
+    const deleted = await this.prisma.deal.findMany({ where: { deletedAt: { not: null } }, select: { values: true, periodMonth: true } });
     const idx = (d: { values: unknown }) => {
       const v = d.values as Record<string, unknown>;
-      return { name: nk(v.application_name), no: nk(v.application_number), shop: nk(v.case_name) };
+      return { name: nm(v.application_name), no: nk(v.application_number), shop: nm(v.case_name) };
     };
     const byName = new Map<string, (typeof existing)[number]>();
     const byNo = new Map<string, (typeof existing)[number]>();
     const byShopDeal = new Map<string, (typeof existing)[number]>();
-    for (const d of existing) {
+    const indexDeal = (d: (typeof existing)[number]) => {
       const i = idx(d);
       if (i.name && !byName.has(i.name)) byName.set(i.name, d);
       if (i.no && !byNo.has(i.no)) byNo.set(i.no, d);
-      if (i.shop && !byShopDeal.has(i.shop)) byShopDeal.set(i.shop, d);
-    }
+      if (i.shop && inScope(d) && !byShopDeal.has(i.shop)) byShopDeal.set(i.shop, d);
+    };
+    for (const d of existing) indexDeal(d);
     const gone = new Set<string>();
     for (const d of deleted) {
       const i = idx(d);
-      for (const k of [i.name && `name:${i.name}`, i.no && `no:${i.no}`, i.shop && `shop:${i.shop}`]) if (k) gone.add(k);
+      for (const k of [i.name && `name:${i.name}`, i.no && `no:${i.no}`, i.shop && inScope(d) && `shop:${i.shop}`]) if (k) gone.add(k);
     }
 
     const pointCountKey = 'point_count';
@@ -248,16 +273,20 @@ export class DealSyncService {
     const touched: string[] = [];
     const min = await this.prisma.deal.aggregate({ _min: { manualOrder: true } });
     let order = (min._min.manualOrder ?? 0);
-    for (const g of groups.values()) {
+    for (const g of groups) {
       if (fieldByKey.has(pointCountKey) && g.points > 0) g.values[pointCountKey] = String(g.points);
-      const name = nk(g.values.application_name);
+      const name = nm(g.values.application_name);
       const no = nk(g.values.application_number);
-      const shop = nk(g.values.case_name);
-      const target = (name && byName.get(name)) || (no && byNo.get(no)) || (shop && byShopDeal.get(shop)) || undefined;
+      const shop = nm(g.values.case_name);
+      // 店舗名での照合は、名義が違う案件へは当てない(同じ店舗でも名義が違えば別の案件。名義が空の案件・行だけ店舗名でつなぐ)
+      const byShopHit = shop ? byShopDeal.get(shop) : undefined;
+      const shopOk = byShopHit && (!name || !idx(byShopHit).name || idx(byShopHit).name === name);
+      const target = (name && byName.get(name)) || (no && byNo.get(no)) || (shopOk ? byShopHit : undefined) || undefined;
       if (target && !usedIds.has(target.id)) {
         usedIds.add(target.id);
         const m = mergeImported((target.values ?? {}) as Record<string, unknown>, target.importedKeys, g.values);
-        const moveMonth = target.periodMonth !== periodMonth;
+        // 月の無い以前の案件だけ、このシートの月を入れる(ほかの月の案件の月は動かさない)
+        const moveMonth = target.periodMonth === null;
         if (m.changed.length === 0 && !moveMonth) continue;
         const r = await this.prisma.deal.updateMany({
           where: { id: target.id, version: target.version },
@@ -278,6 +307,8 @@ export class DealSyncService {
       const d = await this.prisma.deal.create({
         data: { values: g.values as Prisma.InputJsonValue, importedKeys: Object.keys(g.values), manualOrder: order, periodMonth },
       });
+      indexDeal(d); // このあとの組が同じ案件を見つけられるように
+      usedIds.add(d.id);
       created += 1;
       touched.push(d.id);
     }
