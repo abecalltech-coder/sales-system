@@ -58,6 +58,8 @@ const ET_COLUMNS: Col[] = [
   { src: '重説OK日', key: 'contract_date' },
   { src: 'ET日', key: 'entry_date' },
   { src: '獲得プラン', key: 'shop_support_attached', transform: (r) => (/TMS/i.test(r) ? '有' : '無') },
+  // 獲得プランにTMSがあれば店サポ解約誘導有無も有(要望)。TMSが無いときは入れない(手で選ぶ)
+  { src: '獲得プラン', key: 'shop_support_cancel_guidance', transform: (r) => (/TMS/i.test(r) ? '有' : '') },
   { src: 'オプション', key: 'option' },
   { src: '相対/供給管理費', key: 'supply_mgmt_fee', transform: supplyFee },
   { src: '申込番号', key: 'application_number' },
