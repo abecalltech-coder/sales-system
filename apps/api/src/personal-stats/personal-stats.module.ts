@@ -45,7 +45,12 @@ const PLAN_KEYS = ['TOSS_UP_BUDGET', 'TOSS_UP_REVISED', 'APPOINTMENT_BUDGET', 'A
  * トスアップ・アポイントは既存の実績(TOSS_UP / APPOINTMENT)を使う。実績と同じく今日までだけ入力できる。
  */
 // アプローチNG・テスクロNG・デモサイトNG・電気NG は日々の入力だけ(流れの率には使わない)
-export const FUNNEL_KEYS = ['CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_NG', 'APPROACH_NG', 'TESCRO_NG', 'DEMO_NG', 'DENKI_NG'];
+// 新しい入力項目(要望): 決裁者不在・SMSNG・見込みC/B/A・19時以降/土日架電希望・対象外6種・アポ禁。CONTACT・TESCRO_NG・DEMO_NG は画面から外したが、保存済みの数字は残す
+export const FUNNEL_KEYS = [
+  'CALLS', 'VALID', 'CONTACT', 'SHUSHI_NG', 'CLOSING_NG', 'APPROACH_NG', 'TESCRO_NG', 'DEMO_NG', 'DENKI_NG',
+  'ABSENT', 'SMS_NG', 'MIKOMI_C', 'MIKOMI_B', 'MIKOMI_A', 'AFTER_19', 'WEEKEND_CALL',
+  'EX_EXISTING', 'EX_BUILDING', 'EX_HQ', 'EX_ALL_ELEC', 'EX_HIGH', 'EX_OTHER', 'APO_BAN',
+];
 const ACTUAL_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS];
 const DAILY_KEYS = [...METRIC_KEYS, ...FUNNEL_KEYS, ...PLAN_KEYS];
 /** 率の指標(管理者が入力。全員共通): 有効率・オーナー接触率・主旨NG率・クロージングNG率・トスアップ率・アポイント率 */
@@ -378,19 +383,15 @@ export class PersonalStatsService {
   /**
    * ストーリーの自動の数字(要望: トス・アポ・重説OK・ET はできるだけ自動で拾う。手打ちがあれば画面側で手打ちを優先)。
    * セル名は手打ちと同じ `sd:日付:項目`。部署は部署名で照合(トス実績・アポ実績・ET実績の「部署」の文字)。
-   * - トスアップ: トス実績のトス日(receivedAt)がその日の件数
-   * - アポイント: アポ実績のアポ日(createdAt)がその日の件数
+   * - トスアップ・アポイント: 個人別数値の入力(部署のAP・APリーダーの日別の値の合計。手打ちがあれば手打ち、無ければシステム上の実績)(要望)
    * - 重説OK / ET: ET実績の「重説OK日」「ET日」がその日の件数(地点番号ごとに1件、地点番号が無い行は行ごとに1件)
    */
   private async storyAuto(departmentId: string, month: string): Promise<Record<string, number>> {
     const dept = await this.prisma.department.findUnique({ where: { id: departmentId }, select: { name: true } });
     if (!dept) return {};
     const same = (label: string | null | undefined) => sameDepartmentName(label, dept.name);
-    const { start, end } = periodMonthRange(month);
-    const inRange = { gte: start, lt: end };
-    const [tosses, apos, etRows] = await Promise.all([
-      this.prisma.tossCase.findMany({ where: { deletedAt: null, receivedAt: inRange }, select: { receivedAt: true, department: true } }),
-      this.prisma.appointment.findMany({ where: { deletedAt: null, createdAt: inRange }, select: { createdAt: true, department: true } }),
+    const [dep, etRows] = await Promise.all([
+      this.department(departmentId, month),
       this.prisma.etEntry.findMany({ where: { periodMonth: month, deletedAt: null }, select: { id: true, values: true } }),
     ]);
     const out: Record<string, number> = {};
@@ -398,8 +399,14 @@ export class PersonalStatsService {
       const cell = `sd:${day}:${key}`;
       out[cell] = (out[cell] ?? 0) + 1;
     };
-    for (const t of tosses) if (same(t.department)) bump(jstDateKey(t.receivedAt), 'TOSS_UP');
-    for (const a of apos) if (same(a.department)) bump(jstDateKey(a.createdAt), 'APPOINTMENT');
+    for (const m of dep.members) {
+      for (const d of dep.days) {
+        for (const key of ['TOSS_UP', 'APPOINTMENT'] as const) {
+          const n = m.values[d]?.[key]?.value ?? (m.auto as Record<string, Record<string, number>>)[d]?.[key] ?? 0;
+          if (n > 0) out[`sd:${d}:${key}`] = (out[`sd:${d}:${key}`] ?? 0) + n;
+        }
+      }
+    }
     const seen = new Set<string>();
     for (const r of etRows) {
       const v = (r.values ?? {}) as Record<string, unknown>;

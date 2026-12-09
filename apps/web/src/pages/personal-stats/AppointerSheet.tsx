@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { PersonalDailyKey, PersonalStatsSheet, useMe, usePersonalBenchmarks } from '../../hooks/useApi';
+import { PersonalDailyKey, PersonalStatsSheet } from '../../hooks/useApi';
 import { Column, DataTable } from '../../components/DataTable';
 import { InlineNumber } from '../../components/InlineEdit';
 import { useIsPhone } from '../../lib/useIsPhone';
-import { SegButtons, benchmarkColors, fmtPct1, fmtRate, rateColor } from './parts';
-import { FunnelTable } from './FunnelTable';
+import { SegButtons, fmtRate, rateColor } from './parts';
 import { CumulativeChart } from './charts';
-import { ENTRY_ITEMS, LANDING_HELP, PLAN_METRICS, PlanMetric, computeApSummary, landingOf, fmtMinutes, fmtSeats, isCounted, todayKeyJst } from './apStats';
+import { ENTRY_LAYOUT, LANDING_HELP, PLAN_METRICS, PlanMetric, STAT_INPUTS, StatCol, computeApSummary, landingOf, fmtMinutes, fmtSeats, fmtStat, fmtPctSmall, isCounted, todayKeyJst } from './apStats';
 
 /**
  * アポインターのシート(要望): 日ごとの行に 稼働時間(1〜8hを15分刻み)・席数(稼働時間/176)と、
@@ -77,9 +76,8 @@ export function AppointerSheet({
   const [phoneMetric, setPhoneMetric] = useState<PlanMetric['key']>('TOSS_UP');
   // 表の切り替え: 実績の入力 / ストーリー(旧: 予算の入力)(要望: 項目が増えたので画面を分ける)
   const [tab, setTab] = useState<'entry' | 'budget'>('entry');
-  const { data: me } = useMe();
-  const { data: benchmarks = [] } = usePersonalBenchmarks();
-  const canEditBenchmarks = !!me?.roles.some((r) => r === 'SUPER_ADMIN' || r === 'ADMIN');
+  // 式は項目名の横の「?」を押したときだけ見せる(要望)
+  const [openFormula, setOpenFormula] = useState<string | null>(null);
   const days = sheet.days;
   const today = todayKeyJst();
 
@@ -286,49 +284,9 @@ export function AppointerSheet({
     return [numberCol(m.budget, '月初予算'), numberCol(m.key, '実績', true), numberCol(m.revised, '着地見込み')];
   };
 
-  /** 流れの入力列(コール数〜クロージングNG): その段階まで進んだ数。実績と同じく今日までの日だけ入力(要望) */
-  const funnelCol = (f: (typeof ENTRY_ITEMS)[number]): Column<SheetRow> => ({
-    key: f.key,
-    label: f.label,
-    width: isPhone ? 46 : 58,
-    locked: true,
-    group: isPhone ? undefined : { key: 'funnel', label: '日々の入力(件数)', background: 'var(--color-subtle)' },
-    renderHeader: () => <span style={{ fontWeight: 700, whiteSpace: 'normal', lineHeight: 1.15 }}>{f.label}</span>,
-    render: (r) => {
-      if (r.kind !== 'day') {
-        if (r.days.every((d) => d > today)) return <span data-cell-readonly />;
-        return <div data-cell-readonly style={{ textAlign: 'center', fontWeight: 700 }}>{sum(r.days, (d) => valueOf(d, f.key))}</div>;
-      }
-      const d = r.date!;
-      if (d > today) return <span data-cell-readonly />;
-      return (
-        <ForwardClick style={{ fontWeight: 600 }}>
-          <InlineNumber value={numOf(d, f.key)} onSave={(n) => save(d, f.key, n == null ? null : parseCount(String(n)))} align="center" />
-        </ForwardClick>
-      );
-    },
-    copyValue: (r) => (r.kind === 'day' ? textOf(r.date!, f.key) : ''),
-    pasteValue: (r, text) => {
-      if (r.kind === 'day' && r.date! <= today) save(r.date!, f.key, parseCount(text));
-    },
-  });
-  /** トス・アポの実績列を「実績の入力」でも使う(携帯は幅を詰める) */
-  const resultCol = (m: PlanMetric): Column<SheetRow> => {
-    const col = metricCols(m)[1];
-    const toss = m.key === 'TOSS_UP';
-    return isPhone
-      ? { ...col, width: 42, group: undefined, renderHeader: () => <span style={{ fontWeight: 700, color: toss ? 'var(--color-primary)' : 'var(--color-appo)' }}>{toss ? 'トス' : 'アポ'}</span> }
-      : col;
-  };
-  const entryCols = [...ENTRY_ITEMS.map(funnelCol), ...PLAN_METRICS.map(resultCol)];
-  const columns: Column<SheetRow>[] =
-    tab === 'entry'
-      ? isPhone
-        ? [dateCol, ...entryCols]
-        : [dateCol, dowCol, workCol, seatCol, ...entryCols]
-      : isPhone
-          ? [dateCol, workCol, ...metricCols(PLAN_METRICS.find((m) => m.key === phoneMetric)!)]
-          : [dateCol, dowCol, workCol, seatCol, ...PLAN_METRICS.flatMap(metricCols)];
+  const columns: Column<SheetRow>[] = isPhone
+    ? [dateCol, workCol, ...metricCols(PLAN_METRICS.find((m) => m.key === phoneMetric)!)]
+    : [dateCol, dowCol, workCol, seatCol, ...PLAN_METRICS.flatMap(metricCols)];
 
   // 縞模様(1行おきの色)も消すため、色を付けない行も透明を明示する
   const rowStyle = (r: SheetRow): React.CSSProperties => {
@@ -338,31 +296,188 @@ export function AppointerSheet({
     return { background: 'transparent' };
   };
 
+  // ---- 実績の入力(要望): 行=項目、列=日付+累計+累計%。自動の行は青背景、内訳は手打ち ----
+  type EntryRow = { id: string; kind: 'section' | 'work' | 'seat' | 'item'; label: string; col?: StatCol };
+  const entryRows: EntryRow[] = [
+    { id: 'work', kind: 'work', label: '稼働時間' },
+    { id: 'seat', kind: 'seat', label: '席数' },
+    ...ENTRY_LAYOUT.map((x, i): EntryRow => ('section' in x ? { id: `s${i}`, kind: 'section', label: x.section } : { id: x.col.id, kind: 'item', label: x.col.label, col: x.col })),
+  ];
+  const countedDays = days.filter((d) => isCounted(d, today));
+  const vOf = (ds: string[]) => (key: PersonalDailyKey) => ds.reduce((a, d) => a + valueOf(d, key), 0);
+  const hasInput = (d: string) => STAT_INPUTS.some((i) => valueOf(d, i.key) > 0);
+  const BLUE_SOFT = 'var(--color-primary-soft)';
+
+  const labelCol: Column<EntryRow> = {
+    key: 'label',
+    label: '項目',
+    width: isPhone ? 118 : 150,
+    locked: true,
+    render: (r) => {
+      if (r.kind === 'section') return <b style={{ fontSize: 10, color: 'var(--color-text-muted)' }}>{r.label}</b>;
+      const c = r.col;
+      const open = !!c && openFormula === c.id;
+      return (
+        <div style={{ whiteSpace: 'normal', lineHeight: 1.2 }}>
+          <span style={{ fontWeight: r.kind === 'item' && c?.kind !== 'input' ? 700 : 500 }}>{r.label}</span>
+          {c && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenFormula(open ? null : c.id);
+              }}
+              aria-label={`${c.label}の式`}
+              style={{ marginLeft: 3, width: 14, height: 14, padding: 0, fontSize: 9, lineHeight: '12px', borderRadius: 7, border: '1px solid var(--color-border-strong)', background: open ? 'var(--color-primary)' : 'var(--color-surface)', color: open ? 'var(--color-surface)' : 'var(--color-text-muted)', boxShadow: 'none', cursor: 'pointer' }}
+            >
+              ?
+            </button>
+          )}
+          {open && <div style={{ fontSize: 9, color: 'var(--color-text-muted)', fontWeight: 400 }}>{c!.formula}</div>}
+        </div>
+      );
+    },
+    copyValue: (r) => r.label,
+  };
+  const entryDayCol = (d: string): Column<EntryRow> => {
+    const dow = dowOf(d);
+    const off = !(valueOf(d, 'WORK_MINUTES') > 0);
+    return {
+      key: `d-${d}`,
+      label: mdOf(d),
+      width: isPhone ? 36 : 38,
+      locked: true,
+      renderHeader: () => (
+        <span style={{ fontWeight: 700, color: dow === 0 || dow === 6 ? 'var(--color-danger)' : undefined, opacity: off && d <= today ? 0.55 : 1, lineHeight: 1.1 }}>
+          {mdOf(d)}
+          <br />
+          <span style={{ fontSize: 8, fontWeight: 400 }}>{WEEKDAYS[dow]}</span>
+        </span>
+      ),
+      render: (r) => {
+        if (r.kind === 'section') return <span data-cell-readonly />;
+        if (r.kind === 'work') {
+          return (
+            <select
+              value={textOf(d, 'WORK_MINUTES')}
+              onChange={(e) => setDaily(d, 'WORK_MINUTES', e.target.value)}
+              aria-label="稼働時間"
+              style={{ width: 'calc(100% + 8px)', margin: '0 -4px', border: 'none', background: 'transparent', boxShadow: 'none', padding: 0, fontSize: 9, height: 18, color: faint(d) ?? 'var(--color-text)' }}
+            >
+              <option value="" />
+              {WORK_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  {fmtMinutes(o)}
+                </option>
+              ))}
+            </select>
+          );
+        }
+        if (r.kind === 'seat') return <span data-cell-readonly style={{ color: faint(d) }}>{fmtSeats(valueOf(d, 'WORK_MINUTES'), 3).replace(/^0\./, '.')}</span>;
+        const c = r.col!;
+        if (d > today) return <span data-cell-readonly />;
+        if (c.kind !== 'input') {
+          if (!hasInput(d)) return <span data-cell-readonly />;
+          const v = c.get((k) => valueOf(d, k));
+          return <span data-cell-readonly style={{ fontWeight: 600 }}>{v == null ? '' : c.kind === 'rate' ? `${Math.round(v)}%` : fmtStat(v, c)}</span>;
+        }
+        const autoV = autoOf(d, c.key!);
+        return (
+          <ForwardClick style={{ fontWeight: 600 }}>
+            <InlineNumber
+              value={numOf(d, c.key!) ?? autoV ?? null}
+              title={autoV ? `システム上の実績: ${autoV}(手入力を消すとこの数字に戻ります)` : undefined}
+              onSave={(n) => save(d, c.key!, n == null ? (numOf(d, c.key!) == null && autoV ? 0 : null) : parseCount(String(n)))}
+              align="center"
+            />
+          </ForwardClick>
+        );
+      },
+      copyValue: (r) => (r.kind === 'item' && r.col?.kind === 'input' ? String(numOf(d, r.col.key!) ?? autoOf(d, r.col.key!) ?? '') : ''),
+      pasteValue: (r, text) => {
+        if (r.kind === 'work') return save(d, 'WORK_MINUTES', parseWorkMinutes(text));
+        if (r.kind === 'item' && r.col?.kind === 'input' && d <= today) save(d, r.col.key!, parseCount(text));
+      },
+    };
+  };
+  const totalCol: Column<EntryRow> = {
+    key: 'total',
+    label: '累計',
+    width: 44,
+    locked: true,
+    headerBackground: 'var(--color-highlight-faint)',
+    render: (r) => {
+      if (r.kind === 'section' || r.kind === 'seat') return <span data-cell-readonly />;
+      if (r.kind === 'work') {
+        const m = countedDays.reduce((a, d) => a + valueOf(d, 'WORK_MINUTES'), 0);
+        return <b data-cell-readonly>{m > 0 ? fmtMinutes(m) : ''}</b>;
+      }
+      const c = r.col!;
+      return <b data-cell-readonly>{fmtStat(c.get(vOf(countedDays)), c)}</b>;
+    },
+    copyValue: () => '',
+  };
+  const pctCol: Column<EntryRow> = {
+    key: 'pct',
+    label: '累計%',
+    width: 46,
+    locked: true,
+    headerBackground: 'var(--color-highlight-faint)',
+    render: (r) => {
+      const c = r.col;
+      if (r.kind !== 'item' || !c?.pct) return <span data-cell-readonly />;
+      const v = vOf(countedDays);
+      const valid = v('VALID');
+      return <span data-cell-readonly style={{ fontSize: 9, color: 'var(--color-text-muted)' }}>{valid > 0 ? fmtPctSmall(((c.get(v) ?? 0) / valid) * 100) : '-'}</span>;
+    },
+    copyValue: () => '',
+  };
+  const entryColumns: Column<EntryRow>[] = [labelCol, ...days.map(entryDayCol), totalCol, pctCol];
+  const entryRowStyle = (r: EntryRow): React.CSSProperties => {
+    if (r.kind === 'section') return { background: 'var(--color-subtle)' };
+    if (r.kind === 'item' && r.col?.kind !== 'input') return { background: BLUE_SOFT };
+    return { background: 'transparent' };
+  };
+
   const table = (
     <div
       className="ps-center"
       // スマホ: 横にスライドさせる。表の枠が列の合計より狭いと、右の列だけ背景が抜けてグレーに見える(要望)ため、列の合計幅を最小幅にする
-      style={isPhone ? ({ overflowX: 'auto', '--ps-table-min': `${columns.reduce((a, c) => a + (c.width ?? 100), 0) + 40}px` } as React.CSSProperties) : undefined}
+      style={isPhone ? ({ overflowX: 'auto', '--ps-table-min': `${(tab === 'entry' ? entryColumns : columns).reduce((a, c) => a + (c.width ?? 100), 0) + 40}px` } as React.CSSProperties) : undefined}
     >
-    <DataTable
-      columns={columns}
-      rows={rows}
-      total={rows.length}
-      page={1}
-      pageSize={rows.length}
-      onPageChange={() => undefined}
-      getRowId={(r) => r.id}
-      rowStyle={rowStyle}
-      fontSize={9}
-      pageScroll
-      hideRowNumbers
-    />
+    {tab === 'entry' ? (
+      <DataTable
+        columns={entryColumns}
+        rows={entryRows}
+        total={entryRows.length}
+        page={1}
+        pageSize={entryRows.length}
+        onPageChange={() => undefined}
+        getRowId={(r) => r.id}
+        rowStyle={entryRowStyle}
+        fontSize={9}
+        pageScroll
+        hideRowNumbers
+      />
+    ) : (
+      <DataTable
+        columns={columns}
+        rows={rows}
+        total={rows.length}
+        page={1}
+        pageSize={rows.length}
+        onPageChange={() => undefined}
+        getRowId={(r) => r.id}
+        rowStyle={rowStyle}
+        fontSize={9}
+        pageScroll
+        hideRowNumbers
+      />
+    )}
     </div>
   );
 
   const panel = <SummaryPanel summary={summary} compact={isPhone} />;
   const chartOf = (m: PlanMetric) => <CumulativeChart key={m.key} days={days} today={today} getter={getter} metric={m} />;
-  const funnel = <FunnelTable days={days} today={today} getter={getter} benchmarks={benchmarks} canEditBenchmarks={canEditBenchmarks} />;
   const tabBar = (
     <SegButtons
       options={[
@@ -375,14 +490,13 @@ export function AppointerSheet({
   );
   const tabNote = (
     <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
-      {tab === 'entry' ? '各項目は「通過した数」を入力' : LANDING_HELP}
+      {tab === 'entry' ? '青い行は自動計算(項目名の「?」で式)。内訳は手打ち' : LANDING_HELP}
     </span>
   );
 
   if (isPhone) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {funnel}
         {panel}
         {chartOf(PLAN_METRICS.find((m) => m.key === phoneMetric)!)}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -422,7 +536,6 @@ export function AppointerSheet({
   }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {funnel}
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 0', minWidth: 0, overflowX: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

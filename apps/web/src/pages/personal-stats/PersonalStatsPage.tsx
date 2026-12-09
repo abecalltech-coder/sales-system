@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { AppointerSheet } from './AppointerSheet';
 import { DepartmentSummary } from './DepartmentSummary';
-import { ApRanking } from './ApRanking';
+import { StatsCompare } from './StatsCompare';
 import { RoleBadge } from './parts';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
@@ -195,9 +195,10 @@ export function PersonalStatsPage() {
         </div>
 
         {departments.length > 0 && (
-          <ApRanking
+          <StatsCompare
             departments={departments}
             month={month}
+            selectedId={showSummary ? undefined : selectedId}
             onOpen={(id, dept) => {
               const next = new URLSearchParams(params);
               next.set('user', id);
