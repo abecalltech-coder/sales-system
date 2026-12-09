@@ -100,7 +100,7 @@ export function BulkImportAppointmentsModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 確認画面(要望: トス実績と同じく、取り込む前に何件あるか・案件の一覧を見られる)
-  const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number; simpleFound: boolean; simpleCount: number } | null>(null);
+  const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number; simpleFound: boolean; simpleCount: number; headers: string[] } | null>(null);
   const [summary, setSummary] = useState<{ created: number; updated: number; removed: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
 
   // 店舗名が一致する行は(日付が違っても)重複として取り込まない(要望)
@@ -378,7 +378,7 @@ export function BulkImportAppointmentsModal({
         return;
       }
       if (dry) {
-        setCheck({ rows, shown, skipped, duplicates, simpleFound: col.simplePreConfirm >= 0, simpleCount: rows.filter((r) => !!r.simplePreConfirm).length });
+        setCheck({ rows, shown, skipped, duplicates, simpleFound: col.simplePreConfirm >= 0, simpleCount: rows.filter((r) => !!r.simplePreConfirm).length, headers: header.map((h) => h.trim()).filter(Boolean) });
         return;
       }
       const res = await api.post<{ count: number; updated: number; removed: number }>('/appointments/bulk-create', { rows, periodMonth, replace: true });
@@ -424,7 +424,7 @@ export function BulkImportAppointmentsModal({
                 ))}
               </div>
               {!check.simpleFound && (
-                <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0 }}>貼った表の見出しに「簡易前確」が見つかりません。見出し行ごと貼れているか確認してください。</p>
+                <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0 }}>貼った表の見出しに「簡易前確」が見つかりません。見出し行ごと貼れているか確認してください。<br />貼った表の見出し: {check.headers.join(' / ')}</p>
               )}
               <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0, lineHeight: 1.6 }}>
                 {formatPeriodMonth(periodMonth)}のアポ詳細を、この表に入れ替えます。店舗名が同じ行は表の内容に置き換わり(手で直した項目だけは残ります)、
