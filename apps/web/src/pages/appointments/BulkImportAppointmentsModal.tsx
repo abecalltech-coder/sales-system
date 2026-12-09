@@ -366,7 +366,7 @@ export function BulkImportAppointmentsModal({
           batchKeys.add(key);
         }
         rows.push(values);
-        shown.push({ apo: apoDate, store: corporateName, ap, closer, hook, progress, phone });
+        shown.push({ apo: apoDate, store: corporateName, ap, closer, hook, progress, phone, simple: get('simplePreConfirm') });
       }
       if (rows.length === 0) {
         setError(
@@ -434,7 +434,7 @@ export function BulkImportAppointmentsModal({
                 <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
                   <thead>
                     <tr>
-                      {['#', 'アポ日', '店舗名', 'AP', 'CL', 'フック', '進捗', '店舗連絡先'].map((h) => (
+                      {['#', 'アポ日', '店舗名', 'AP', '簡易前確', 'CL', 'フック', '進捗', '店舗連絡先'].map((h) => (
                         <th key={h} style={{ position: 'sticky', top: 0, background: 'var(--color-subtle)', color: 'var(--color-text-muted)', fontSize: 11, textAlign: 'left', padding: '3px 6px', whiteSpace: 'nowrap' }}>
                           {h}
                         </th>
@@ -444,7 +444,7 @@ export function BulkImportAppointmentsModal({
                   <tbody>
                     {check.shown.map((d, i) => (
                       <tr key={i}>
-                        {[String(i + 1), d.apo, d.store, d.ap, d.closer, d.hook, d.progress === '新規' ? '新規訪問' : d.progress, d.phone].map((v, j) => (
+                        {[String(i + 1), d.apo, d.store, d.ap, d.simple, d.closer, d.hook, d.progress === '新規' ? '新規訪問' : d.progress, d.phone].map((v, j) => (
                           <td key={j} style={{ padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {v}
                           </td>
