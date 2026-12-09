@@ -1,7 +1,7 @@
 /**
  * HP制作の事例サイト(お客様がデザインを選ぶ見本。番号=「選んだデザイン(事例番号)」)。
  * 要望: システムの中に置いて、押したら見られる(別タブ / 画面の中に埋め込み)。
- * 事例12は元の一覧に無いため欠番。増やすときはここに足す(埋め込みの許可は apps/api/src/main.ts の frameSrc にも足す)。
+ * 増やすときはここに足す(埋め込みの許可は apps/api/src/main.ts の frameSrc にも足す)。
  */
 export interface HpExample {
   no: number;
@@ -21,6 +21,7 @@ export const HP_EXAMPLES: HpExample[] = [
   { no: 9, name: 'Sports Restaurant & Bar Klass', url: 'https://barklass.com/' },
   { no: 10, name: 'まぜらーくらうん', url: 'https://mazera-clown.pages.dev/' },
   { no: 11, name: '麺魂 力組', url: 'https://chikaragumi.pages.dev/' },
+  { no: 12, name: 'Coco', url: 'https://coco-lounge.pages.dev/' },
   { no: 13, name: 'Lounge 華', url: 'https://lounge-snack-hana.pages.dev/' },
   { no: 14, name: '居酒屋食堂 いしばしさん家', url: 'https://ishibashi-izakaya.pages.dev/' },
   { no: 15, name: 'ICHI 縁', url: 'https://ichi-fuji.pages.dev/' },
