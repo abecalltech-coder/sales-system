@@ -4,6 +4,7 @@ import { AppLayout } from '../../components/AppLayout';
 import { ImageAddButtons, NoteImageList, postNoteImages, shrinkImages, useImageDrop } from '../../components/NoteImages';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { api, ApiError } from '../../lib/api';
+import { MockupPanel } from './MockupPanel';
 import { buildRequestText, FieldBlock, groupFields, parseCollected, shopNameFromFound, HpField } from '../../lib/hpProject';
 import { SaveState, useHpAutosave } from '../../lib/useHpAutosave';
 import { HP_EXAMPLES, exampleLabel } from '../../lib/hpExamples';
@@ -493,6 +494,8 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
         />
       </div>
 
+      <MockupPanel shopName={shopName} fields={fields} answers={answers} setAnswer={setAnswer} memo={memo} imageIds={imageIds} isPhone={isPhone} card={card} lab={lab} />
+
       {pastedLog && (
         <div style={card}>
           <button onClick={() => setShowPasted((v) => !v)} style={{ fontSize: 12 }}>
@@ -628,7 +631,7 @@ function MenuCard({ block, first, answers, setAnswer, isPhone, input }: { block:
 }
 
 /** 入力に合わせて高さが伸びる入力欄 */
-function AutoTextarea({ value, onChange, style, minRows = 2, placeholder }: { value: string; onChange: (v: string) => void; style?: React.CSSProperties; minRows?: number; placeholder?: string }) {
+export function AutoTextarea({ value, onChange, style, minRows = 2, placeholder }: { value: string; onChange: (v: string) => void; style?: React.CSSProperties; minRows?: number; placeholder?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
