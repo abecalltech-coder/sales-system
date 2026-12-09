@@ -124,6 +124,8 @@ export function BulkImportAppointmentsModal({
       keyof typeof HEADER_LABELS,
       number
     >;
+    // 元データの見出しは「簡易前確担当」(要望の呼び名は「簡易前確」)。どちらの見出しでも取り込む
+    if (col.simplePreConfirm < 0) col.simplePreConfirm = idx('簡易前確担当');
     if (Object.values(col).every((i) => i < 0)) {
       setError('見出し行に対象の列が見つかりません');
       return;
