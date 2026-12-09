@@ -20,6 +20,8 @@ async function bootstrap() {
         directives: {
           // 明細読み取り(ブラウザ内OCR)で WebAssembly を動かすため 'wasm-unsafe-eval' を許可する(外部スクリプトは引き続き不可)
           scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+          // HP制作情報の事例サイトを画面の中に表示(埋め込み)するため、見本サイトだけ許可する(事例を足したら web の lib/hpExamples.ts と合わせる)
+          frameSrc: ["'self'", 'https://*.pages.dev', 'https://barklass.com', 'https://noah-official.jp'],
         },
       },
     }),

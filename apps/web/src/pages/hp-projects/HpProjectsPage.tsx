@@ -6,6 +6,8 @@ import { useIsPhone } from '../../lib/useIsPhone';
 import { api, ApiError } from '../../lib/api';
 import { buildRequestText, FieldBlock, groupFields, parseCollected, shopNameFromFound, HpField } from '../../lib/hpProject';
 import { SaveState, useHpAutosave } from '../../lib/useHpAutosave';
+import { HP_EXAMPLES, exampleLabel } from '../../lib/hpExamples';
+import { ExampleList, ExamplePreview } from './ExampleSites';
 
 interface Template {
   id: string;
@@ -66,22 +68,24 @@ async function copyText(text: string) {
  */
 export function HpProjectsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
-  const [view, setView] = useState<'list' | 'templates'>('list');
+  const [view, setView] = useState<'list' | 'templates' | 'examples'>('list');
   return (
     <AppLayout>
       {view === 'templates' ? (
         <TemplatesManager onBack={() => setView('list')} />
+      ) : view === 'examples' ? (
+        <ExampleList onBack={() => setView('list')} />
       ) : openId ? (
         <ProjectDetail key={openId} id={openId} onBack={() => setOpenId(null)} />
       ) : (
-        <ProjectList onOpen={setOpenId} onTemplates={() => setView('templates')} />
+        <ProjectList onOpen={setOpenId} onTemplates={() => setView('templates')} onExamples={() => setView('examples')} />
       )}
     </AppLayout>
   );
 }
 
 // ------------------------------------------------------------ 一覧
-function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; onTemplates: () => void }) {
+function ProjectList({ onOpen, onTemplates, onExamples }: { onOpen: (id: string) => void; onTemplates: () => void; onExamples: () => void }) {
   const isPhone = useIsPhone();
   const { data, isLoading } = useQuery({ queryKey: ['hp-projects'], queryFn: () => api.get<ProjectRow[]>('/hp-projects') });
   const { data: templates } = useQuery({ queryKey: ['hp-templates'], queryFn: () => api.get<Template[]>('/hp-projects/templates') });
@@ -158,6 +162,7 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
     <div style={{ maxWidth: 760, margin: '0 auto', padding: isPhone ? '8px 10px 80px' : '12px 16px' }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8 }}>
         <b style={{ fontSize: 15, flex: 1 }}>HP制作情報</b>
+        <button onClick={onExamples}>事例サイト</button>
         <button onClick={() => setFormatOpen(true)}>フォーマットコピー</button>
         <button onClick={onTemplates}>業種を管理</button>
         <button className="btn-primary" onClick={() => setCreating(true)}>
@@ -447,6 +452,7 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
                 {(answers[b.field.key] ?? '').trim() ? <span style={{ color: 'var(--color-success)', marginLeft: 6, fontSize: 11 }}>✓</span> : <span style={{ color: 'var(--color-warning)', marginLeft: 6, fontSize: 11 }}>未入力</span>}
               </div>
               {b.field.hint && <div style={{ fontSize: 11, color: 'var(--color-text-faint)', marginBottom: 3 }}>{b.field.hint}</div>}
+              {/事例番号/.test(b.field.label) && <DesignPicker value={answers[b.field.key] ?? ''} onChange={(v) => setAnswer(b.field.key, v)} />}
               <AutoTextarea value={answers[b.field.key] ?? ''} onChange={(v) => setAnswer(b.field.key, v)} placeholder={b.field.example} style={input} />
             </div>
           ) : (
@@ -501,6 +507,46 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
           この案件を削除
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 事例番号の選択(要望: 事例サイトを見ながらデザインを選ぶ)。番号を押すと入力欄の1行目を「事例05｜店名」に入れ替え
+ * (色・レイアウトの希望など、2行目以降の書き込みは残す)。「見る」でその事例サイトを画面の中に表示する。
+ */
+function DesignPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [preview, setPreview] = useState<(typeof HP_EXAMPLES)[number] | null>(null);
+  const firstLine = value.split('\n')[0];
+  const selected = HP_EXAMPLES.find((e) => firstLine.startsWith(`事例${String(e.no).padStart(2, '0')}｜`));
+  const pick = (e: (typeof HP_EXAMPLES)[number]) => {
+    const head = exampleLabel(e);
+    const hasHead = /^事例\d+｜/.test(firstLine); // 1行目がすでに事例の選択
+    const rest = hasHead ? value.split('\n').slice(1).join('\n') : value;
+    if (selected?.no === e.no) return onChange(rest); // もう一度押すと選択を外す(ほかの書き込みは残す)
+    onChange(rest.trim() ? `${head}\n${rest}` : head);
+  };
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        {HP_EXAMPLES.map((e) => (
+          <button key={e.no} onClick={() => pick(e)} className={selected?.no === e.no ? 'btn-primary' : undefined} title={e.name} style={{ fontSize: 12, padding: '3px 8px', minWidth: 34 }}>
+            {String(e.no).padStart(2, '0')}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <div style={{ marginTop: 4, fontSize: 12 }}>
+          選択中: <b>{selected.name}</b>{' '}
+          <button onClick={() => setPreview(selected)} style={{ fontSize: 11, padding: '1px 8px' }}>
+            見る
+          </button>{' '}
+          <a href={selected.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11 }}>
+            別タブ ↗
+          </a>
+        </div>
+      )}
+      {preview && <ExamplePreview example={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
