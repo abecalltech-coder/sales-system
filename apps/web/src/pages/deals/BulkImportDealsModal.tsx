@@ -313,56 +313,54 @@ export function BulkImportDealsModal({
           <div className="modal-title">案件を一括投入</div>
         </div>
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+          <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: 0 }}>見出し行を含む表をそのまま貼り付けてください(対象の列だけ取り込みます)。</p>
+          <details style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+            <summary style={{ cursor: 'pointer' }}>取り込みのルールを見る</summary>
+            <div style={{ lineHeight: 1.7, marginTop: 4 }}>
             見出し行を含む表をそのまま貼り付けてください。以下の列だけを取り込みます(他の列は無視されます)。
             申込名義ごとに1件の案件を作ります(地点番号が違う行も1件に纏め、地点数には纏めた行の地点の数を、地点番号が同じでも違っても全部数えて入れます)。
             同じ申込名義の案件が既にある場合はその案件へ記載し、無ければ追加します。申込名義は全角/半角・空白の違いを無視して照合します。
             手打ち・システム内で入力した値は上書きせず、空欄と前回の一括投入で入った項目だけを記載します。
             申込名義が空の行は申込番号で纏め、どちらも空の行は取り込む項目が完全一致する場合に除外します。
-          </p>
+            </div>
+          </details>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
             <b>何月シートに入れる</b>
             <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ padding: 4, fontSize: 13 }} />
             <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>貼った案件は全部この月に入ります</span>
           </label>
-          <div style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>
+          <details style={{ fontSize: 11, color: 'var(--color-text-faint)', lineHeight: 1.6 }}>
+            <summary style={{ cursor: 'pointer' }}>取り込む列の対応を見る</summary>
             {IMPORT_COLUMNS.map((c) => (c.key === SHOP_SUPPORT_KEY ? '獲得プラン(TMSあり)→店サポ付帯有無' : `${c.src}→${fields.find((f) => f.fieldKey === c.key)?.label ?? c.label}`)).join(' / ')}
-          </div>
+          </details>
           {error && <p style={{ color: 'var(--color-danger)', fontSize: 12 }}>{error}</p>}
           {summary && (
-            <p style={{ color: 'var(--color-success)', fontSize: 12 }}>
-              貼り付けた{summary.rowsRead}行から、{summary.created}件の案件を作成しました。
-              {summary.updated > 0 && (
-                <>
-                  <br />
-                  既存の案件{summary.updated}件に、空欄・前回の一括投入の項目を記載しました。
-                </>
-              )}
-              {summary.protectedFields > 0 && (
-                <>
-                  <br />
-                  手打ち・システム内で入力済みの{summary.protectedFields}項目は上書きしませんでした。
-                </>
-              )}
-              {summary.duplicates > 0 && (
-                <>
-                  <br />
-                  申込名義・申込番号が空欄で、取り込む項目が既存の案件と完全一致する{summary.duplicates}行は除外しました。
-                </>
-              )}
-              {summary.noAppNo > 0 && (
-                <>
-                  <br />
-                  申込名義・申込番号が空欄の行が{summary.noAppNo}行ありました(取り込む項目が完全一致する行は除外)。
-                </>
-              )}
-              {summary.skippedUsers.length > 0 && (
-                <>
-                  <br />
-                  アカウントと一致しないため「その他」にまとめました: {summary.skippedUsers.join('、')}
-                </>
-              )}
-            </p>
+            <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)' }}>取り込みました(貼り付けた {summary.rowsRead} 行)</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+                {[
+                  { label: '新しく作成', n: summary.created, unit: '件' },
+                  { label: '既存へ追記', n: summary.updated, unit: '件' },
+                  { label: '上書きしなかった項目', n: summary.protectedFields, unit: '項目' },
+                  { label: '除外(重複)', n: summary.duplicates, unit: '行' },
+                ].map((t) => (
+                  <div key={t.label} style={{ border: '1px solid var(--color-border)', borderRadius: 6, padding: '6px 8px', textAlign: 'center', opacity: t.n === 0 ? 0.5 : 1 }}>
+                    <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{t.label}</div>
+                    <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
+                      {t.n}
+                      <span style={{ fontSize: 11, fontWeight: 400, marginLeft: 2 }}>{t.unit}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.6 }}>
+                {summary.updated > 0 && <li>既存の案件には、空欄と前回の一括投入の項目だけ記載しました。</li>}
+                {summary.protectedFields > 0 && <li>手打ち・システム内で入力済みの項目は上書きしていません。</li>}
+                {summary.duplicates > 0 && <li>申込名義・申込番号が空で、既存の案件と取り込む項目が完全一致する行は除外しました。</li>}
+                {summary.noAppNo > 0 && <li>申込名義・申込番号が空の行: {summary.noAppNo} 行(完全一致は除外)</li>}
+                {summary.skippedUsers.length > 0 && <li>アカウントと一致しないため「その他」にしたCL: {summary.skippedUsers.join('、')}</li>}
+              </ul>
+            </div>
           )}
           <textarea
             value={text}
