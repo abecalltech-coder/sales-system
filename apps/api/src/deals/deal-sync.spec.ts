@@ -32,11 +32,12 @@ function setup(etByMonth: Record<string, Record<string, string>[]>, initial: Dea
         deals.push(d);
         return d;
       },
-      updateMany: async ({ where, data }: { where: { id: string }; data: Partial<Deal> & { version?: unknown } }) => {
-        const d = deals.find((x) => x.id === where.id);
-        if (!d) return { count: 0 };
-        Object.assign(d, { values: data.values ?? d.values, importedKeys: data.importedKeys ?? d.importedKeys, ...(data.periodMonth !== undefined ? { periodMonth: data.periodMonth } : {}) });
-        return { count: 1 };
+      updateMany: async ({ where, data }: { where: { id: string | { in: string[] } }; data: Partial<Deal> & { version?: unknown } }) => {
+        const ids = typeof where.id === 'string' ? [where.id] : where.id.in;
+        const hit = deals.filter((x) => ids.includes(x.id));
+        if (hit.length === 0) return { count: 0 };
+        for (const d of hit) Object.assign(d, { values: data.values ?? d.values, importedKeys: data.importedKeys ?? d.importedKeys, ...(data.periodMonth !== undefined ? { periodMonth: data.periodMonth } : {}), ...(data.deletedAt ? { deletedAt: data.deletedAt } : {}) });
+        return { count: hit.length };
       },
     },
   };
@@ -125,5 +126,44 @@ describe('案件管理の自動反映: 重複しない', () => {
     const { svc, deals } = setup({ '2026-12': [{ 進捗: 'ET', 申込名義: '株式会社A', 店舗名: 'A店' }] }, [del]);
     await svc.syncMonth('2026-12');
     expect(live(deals)).toHaveLength(0);
+  });
+
+  const mk = (id: string, values: Record<string, unknown>, importedKeys: string[], at: number): Deal => ({ id, values, importedKeys, periodMonth: '2026-11', deletedAt: null, version: 1, manualOrder: 0, createdAt: new Date(at) });
+
+  it('すでにある同じ案件(名義・案件名が同じ)を1件にまとめる', async () => {
+    const v = { application_name: '喜選　岡崎竜大', case_name: '喜選 (キセン)', status: 'ET' };
+    const { svc, deals } = setup({}, [mk('a', v, ['application_name', 'case_name', 'status'], 1), mk('b', v, ['application_name', 'case_name', 'status'], 2), mk('c', { application_name: '別の人', case_name: '別店' }, [], 3)]);
+    const r = await svc.mergeDuplicates();
+    expect(r).toEqual({ groups: 1, removed: 1 });
+    expect(live(deals).map((d) => d.id).sort()).toEqual(['a', 'c']);
+    // 2回目は何も起きない
+    expect(await svc.mergeDuplicates()).toEqual({ groups: 0, removed: 0 });
+  });
+
+  it('まとめるとき、手で直した項目が多いほうを残し、消す側の入力は空欄へ移す', async () => {
+    const auto = mk('auto', { application_name: 'A', case_name: 'A店', status: 'ET' }, ['application_name', 'case_name', 'status'], 1);
+    const hand = mk('hand', { application_name: 'A', case_name: 'A店', status: 'ET', note: '手打ち', mc_date: '2026-12-01' }, ['application_name', 'case_name', 'status'], 2);
+    const { svc, deals } = setup({}, [auto, hand]);
+    await svc.mergeDuplicates();
+    expect(live(deals).map((d) => d.id)).toEqual(['hand']);
+  });
+
+  it('申込番号が違えば、名義・案件名が同じでも別の案件のまま', async () => {
+    const base = { application_name: 'A', case_name: 'A店' };
+    const { svc, deals } = setup({}, [mk('a', { ...base, application_number: 'X-1' }, [], 1), mk('b', { ...base, application_number: 'X-2' }, [], 2)]);
+    expect(await svc.mergeDuplicates()).toEqual({ groups: 0, removed: 0 });
+    expect(live(deals)).toHaveLength(2);
+  });
+
+  it('同じ申込番号なら、名義の書き方が違っても1件にまとめる', async () => {
+    const { svc, deals } = setup({}, [mk('a', { application_name: '株式会社A', application_number: 'X-1' }, [], 1), mk('b', { application_name: '(株)A', application_number: 'X-1' }, [], 2)]);
+    await svc.mergeDuplicates();
+    expect(live(deals)).toHaveLength(1);
+  });
+
+  it('名義が空の案件は、案件名が同じでもまとめない(別の案件かもしれないため)', async () => {
+    const { svc, deals } = setup({}, [mk('a', { case_name: 'A店' }, [], 1), mk('b', { case_name: 'A店' }, [], 2)]);
+    await svc.mergeDuplicates();
+    expect(live(deals)).toHaveLength(2);
   });
 });

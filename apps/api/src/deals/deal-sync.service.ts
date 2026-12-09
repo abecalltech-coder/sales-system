@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,7 +75,7 @@ type Group = { values: Record<string, string>; points: number; sources: Set<'et'
  * 手打ちの値は絶対に上書きしない(importedKeys。mergeImported)。人が削除した案件は作り直さない(同じ名義・番号・店舗名で作られない)。
  */
 @Injectable()
-export class DealSyncService {
+export class DealSyncService implements OnApplicationBootstrap {
   private readonly logger = new Logger(DealSyncService.name);
   private timers = new Map<string, NodeJS.Timeout>();
   private restoreIds = new Map<string, Set<string>>();
@@ -107,9 +107,94 @@ export class DealSyncService {
     );
   }
 
-  /** 取りこぼし防止: 10分ごとに今月と先月をそろえる */
+  /** 起動の30秒後に、すでにできている重複を1回まとめる(待たせない。await しない) */
+  onApplicationBootstrap() {
+    setTimeout(() => {
+      this.running = this.running.then(async () => void (await this.mergeDuplicates())).catch((e) => this.logger.error(`案件の重複まとめに失敗: ${e}`));
+    }, 30_000);
+  }
+
+  /**
+   * すでにできてしまった重複の案件を1件にまとめる(要望: 同じ案件が2つ入っている)。
+   * 重複とみなすのは「同じ申込名義+同じ案件名」(名義が空の行は対象外)または「同じ申込番号」。
+   * 申込番号が両方あって違うものは別の案件のまま。残すのは手で直した項目が多いほう(同数なら古いほう)で、
+   * 消す側の入力済みの値は、残す側の空欄へ移す。消すのは論理削除(deletedAt)なのでデータは残る。
+   */
+  async mergeDuplicates(): Promise<{ groups: number; removed: number }> {
+    const deals = await this.prisma.deal.findMany({ where: { deletedAt: null }, orderBy: [{ createdAt: 'asc' }] });
+    const info = deals.map((d) => {
+      const v = (d.values ?? {}) as Record<string, unknown>;
+      const manual = Object.entries(v).filter(([k, x]) => x !== '' && x != null && !d.importedKeys.includes(k)).length;
+      return { d, v, name: nm(v.application_name), shop: nm(v.case_name), no: nk(v.application_number), manual };
+    });
+    const parent = info.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    const union = (a: number, b: number) => void (parent[find(b)] = find(a));
+    const byNo = new Map<string, number>();
+    const byNameShop = new Map<string, number[]>();
+    info.forEach((x, i) => {
+      if (x.no) {
+        const j = byNo.get(x.no);
+        if (j === undefined) byNo.set(x.no, i);
+        else union(j, i);
+      }
+      if (x.name && x.shop) {
+        const key = `${x.name}|${x.shop}`;
+        const list = byNameShop.get(key) ?? [];
+        // 申込番号が両方あって違うときは別の案件
+        const mate = list.find((j) => !info[j].no || !x.no || info[j].no === x.no);
+        if (mate !== undefined) union(mate, i);
+        list.push(i);
+        byNameShop.set(key, list);
+      }
+    });
+    const comps = new Map<number, number[]>();
+    info.forEach((_, i) => comps.set(find(i), [...(comps.get(find(i)) ?? []), i]));
+    let groups = 0;
+    let removed = 0;
+    const touched: string[] = [];
+    for (const idxs of comps.values()) {
+      if (idxs.length < 2) continue;
+      const members = idxs.map((i) => info[i]);
+      // 手で直した項目が多いほうを残す(同数なら作成が古いほう=並びの先頭)
+      const keep = members.reduce((best, m) => (m.manual > best.manual ? m : best), members[0]);
+      const values = { ...keep.v };
+      const imported = new Set(keep.d.importedKeys);
+      for (const m of members) {
+        if (m === keep) continue;
+        for (const [k, x] of Object.entries(m.v)) {
+          if ((values[k] === '' || values[k] == null) && x !== '' && x != null) {
+            values[k] = x;
+            if (m.d.importedKeys.includes(k)) imported.add(k);
+          }
+        }
+      }
+      const changed = JSON.stringify(values) !== JSON.stringify(keep.v);
+      if (changed) {
+        await this.prisma.deal.updateMany({
+          where: { id: keep.d.id, version: keep.d.version },
+          data: { values: values as Prisma.InputJsonValue, importedKeys: [...imported], updatedBy: null, version: { increment: 1 } },
+        });
+      }
+      const dupIds = members.filter((m) => m !== keep).map((m) => m.d.id);
+      await this.prisma.deal.updateMany({ where: { id: { in: dupIds }, deletedAt: null }, data: { deletedAt: new Date(), updatedBy: null } });
+      groups += 1;
+      removed += dupIds.length;
+      touched.push(keep.d.id, ...dupIds);
+      this.logger.log(`案件の重複をまとめました: ${String(keep.v.case_name ?? '')} (${dupIds.length}件を一覧から外した)`);
+    }
+    if (touched.length > 0) {
+      // 一覧から外した案件の自動タスクも整理する(案件管理の削除と同じ)
+      await this.autoTasks.sync(touched).catch((e) => this.logger.warn(`自動タスクの確認に失敗: ${e}`));
+      this.realtime.emitToAll('deals.updated', {});
+    }
+    return { groups, removed };
+  }
+
+  /** 取りこぼし防止: 10分ごとに今月と先月をそろえる(その前に重複もまとめる) */
   @Cron('*/10 * * * *', { timeZone: 'Asia/Tokyo' })
   async cron() {
+    this.running = this.running.then(async () => void (await this.mergeDuplicates())).catch((e) => this.logger.error(`案件の重複まとめに失敗: ${e}`));
     const now = new Date(Date.now() + 9 * 3600_000);
     const cur = now.toISOString().slice(0, 7);
     const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
