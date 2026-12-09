@@ -26,6 +26,10 @@ function prismaMock() {
         S('ms-done', 'APPOINTMENT', 'APO_MEETING_DONE', '商談完了'),
         S('ms-before', 'APPOINTMENT', 'APO_BEFORE_MEETING', '商談前'),
         S('cl-sato', 'APPOINTMENT_CLOSER', 'c1', '佐藤 花子'),
+        S('pc-maeda', 'TOSS_PRE_CONFIRM', 'pc1', '前田'),
+        S('ap-notrans', 'APPOINTMENT_PROGRESS', 'PROG_NO_TRANSFER', '取次不可'),
+        S('ap-holda', 'APPOINTMENT_PROGRESS', 'PROG_HOLD_A', '保留A'),
+        S('ap-holdb', 'APPOINTMENT_PROGRESS', 'PROG_HOLD_B', '保留B'),
       ]),
     },
     monthlyShiftRow: {
@@ -40,6 +44,11 @@ function prismaMock() {
         { id: 't3', apStaffName: '山田太郎', progressStatusId: 'tp-ng' },
         // 旧「アポイント」は数えない
         { id: 't4', apStaffName: '山田太郎', progressStatusId: 'tp-old' },
+        // 前確担当「前田」のトス
+        { id: 'm1', caseName: '店舗A', apStaffName: '別の人', progressStatusId: 'tp-apo', preConfirmStatusId: 'pc-maeda' },
+        { id: 'm2', caseName: '店舗B', apStaffName: '別の人', progressStatusId: 'tp-apo', preConfirmStatusId: 'pc-maeda' },
+        { id: 'm3', caseName: '店舗 D', apStaffName: '別の人', progressStatusId: 'tp-apo', preConfirmStatusId: 'pc-maeda' },
+        { id: 'm4', caseName: '店舗E', apStaffName: '別の人', progressStatusId: 'tp-ng', preConfirmStatusId: 'pc-maeda' },
       ]),
     },
     appointment: {
@@ -47,9 +56,23 @@ function prismaMock() {
         { tossCaseId: 't1', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: 3 },
         { tossCaseId: 't2', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-cancel', meetingStatusId: 'ms-before', anshinBizPoints: null },
         { tossCaseId: null, apStaffName: '別の人', closerStatusId: 'cl-sato', progressStatusId: 'ap-zenren', meetingStatusId: 'ms-before', anshinBizPoints: 2 },
+        { tossCaseId: 'm1', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm2', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holda', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm3', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-notrans', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm4', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holdb', meetingStatusId: 'ms-before', anshinBizPoints: null },
       ]),
     },
     summaryBudget: { findMany: jest.fn().mockResolvedValue([{ userId: 'u-ap', values: { tossUp: '30' } }]) },
+    etEntry: {
+      findMany: jest.fn().mockResolvedValue([
+        // 前確担当「前田」のトス(店舗A・B)に紐づくET実績: Aは2地点(同じ法人)、Bは成約1地点。Cは別の店舗、Dは進捗が違う
+        { values: { 店舗名: '店舗A', 進捗: 'ET', 申込名義: '株式会社A', 地点番号: 'p1' } },
+        { values: { 店舗名: '店舗A', 進捗: 'ET', 申込名義: '株式会社A', 地点番号: 'p2' } },
+        { values: { 店舗名: '店舗B', 進捗: '成約', 申込名義: '株式会社B', 地点番号: 'p3' } },
+        { values: { 店舗名: '店舗C', 進捗: 'ET', 申込名義: '株式会社C', 地点番号: 'p4' } },
+        { values: { 店舗名: '店舗A', 進捗: '失注', 申込名義: '株式会社A', 地点番号: 'p5' } },
+      ]),
+    },
   };
 }
 
@@ -85,5 +108,29 @@ describe('部署別サマリー', () => {
     });
     // CL: アポは「CL」欄が本人の案件(3件)
     expect(cl).toMatchObject({ tossCount: 0, preOk: 0, meetingDone: 1, et: 1, zenrenLost: 1, remainingVisit: 2, points: 5 });
+  });
+
+  it('前確担当の表: 対象外=取次不可、アポイント=取次不可を除く商談実施、成約法人/拠点、保留', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [DepartmentSummaryModule] })
+      .useMocker((token) => {
+        if (token === PrismaService) return prismaMock();
+        if (token === RealtimeService) return { emitToAll: jest.fn() };
+        return undefined;
+      })
+      .compile();
+    const [Ctrl] = Reflect.getMetadata('controllers', DepartmentSummaryModule) as (new (...a: never[]) => unknown)[];
+    const controller = moduleRef.get(Ctrl) as { get: (p: string) => Promise<{ preConfirmers: Record<string, unknown>[] }> };
+    const res = await controller.get('2026-10');
+    const maeda = res.preConfirmers.find((x) => x.name === '前田');
+    expect(maeda).toMatchObject({
+      tossCount: 4,
+      preOk: 3,
+      noTransfer: 1, // m3
+      appointment: 2, // m1(ET)・m2(保留A)。m3は取次不可なので除く、m4は商談前
+      holdA: 1,
+      holdB: 1,
+      closedCorps: 2, // 株式会社A(2地点)・株式会社B。Cは別店舗、失注は数えない
+      closedSites: 3,
+    });
   });
 });

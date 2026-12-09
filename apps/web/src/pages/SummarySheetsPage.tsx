@@ -33,7 +33,7 @@ interface Row {
 
 interface SummaryResponse {
   period: string;
-  preConfirmers: { id: string; name: string; departmentName: string; tossCount: number; preOk: number; reschedule: number; zenrenLost: number }[];
+  preConfirmers: { id: string; name: string; departmentName: string; tossCount: number; preOk: number; reschedule: number; zenrenLost: number; noTransfer: number; appointment: number; holdA: number; holdB: number; closedCorps: number; closedSites: number }[];
   departments: { id: string; name: string; rows: Row[] }[];
 }
 
@@ -151,7 +151,7 @@ export function SummarySheetsPage() {
     .filter((a) => preIds.includes(a.userId))
     .map((a) => {
       const p = (data?.preConfirmers ?? []).find((x) => normName(x.name) === normName(a.name));
-      return { id: a.userId, name: a.name, departmentName: a.deptName === '所属なし' ? '' : a.deptName, tossCount: p?.tossCount ?? 0, preOk: p?.preOk ?? 0, reschedule: p?.reschedule ?? 0, zenrenLost: p?.zenrenLost ?? 0 };
+      return { id: a.userId, name: a.name, departmentName: a.deptName === '所属なし' ? '' : a.deptName, tossCount: p?.tossCount ?? 0, preOk: p?.preOk ?? 0, reschedule: p?.reschedule ?? 0, zenrenLost: p?.zenrenLost ?? 0, noTransfer: p?.noTransfer ?? 0, appointment: p?.appointment ?? 0, holdA: p?.holdA ?? 0, holdB: p?.holdB ?? 0, closedCorps: p?.closedCorps ?? 0, closedSites: p?.closedSites ?? 0 };
     });
   const clRows: ClRow[] = accounts.filter((a) => clIds.includes(a.userId));
 
@@ -290,33 +290,51 @@ const pct = (a: number, b: number) => (b ? `${fixed((a / b) * 100, 1)}%` : '');
 
 type PreRow = SummaryResponse['preConfirmers'][number];
 
-/** 前確数値関連。ランク・対象外数・OK後対応数・成約法人など算出方法が未定の列は空欄 */
+/**
+ * 前確数値関連(要望)。前確OKに対しての法人成約率が高い順に並べ、ランクを付ける(同率は同じ順位。率が出ない人は下)。
+ * - 対象外数=取次不可 / アポイント=取次不可を除く、商談を実施できた数 / 成約法人数=ET実績の進捗が「ET」「成約」(重説OK+ET)の法人数
+ * - 前確OKに対しての法人成約率=成約法人数÷前確OK / 成約拠点数=地点番号ごと / 複数拠点比率=成約拠点数÷成約法人数
+ * - 保留A・B法人数=アポ実績の進捗が保留A・保留Bの法人数(店舗名ごとに1)
+ */
 function PreConfirmTable({ rows }: { rows: PreRow[] }) {
   const sum = (f: (r: PreRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const total: PreRow = { id: 'all', name: 'ALL', departmentName: '', tossCount: sum((r) => r.tossCount), preOk: sum((r) => r.preOk), reschedule: sum((r) => r.reschedule), zenrenLost: sum((r) => r.zenrenLost) };
+  const total: PreRow = {
+    id: 'all', name: 'ALL', departmentName: '',
+    tossCount: sum((r) => r.tossCount), preOk: sum((r) => r.preOk), reschedule: sum((r) => r.reschedule), zenrenLost: sum((r) => r.zenrenLost),
+    noTransfer: sum((r) => r.noTransfer), appointment: sum((r) => r.appointment), holdA: sum((r) => r.holdA), holdB: sum((r) => r.holdB),
+    closedCorps: sum((r) => r.closedCorps), closedSites: sum((r) => r.closedSites),
+  };
   const blank = () => '';
+  const rate = (r: PreRow) => (r.preOk ? r.closedCorps / r.preOk : -1);
+  const sorted = [...rows].sort((a, b) => rate(b) - rate(a) || b.preOk - a.preOk || a.name.localeCompare(b.name, 'ja'));
+  const rankOf = new Map<string, number>();
+  sorted.forEach((r, i) => {
+    if (rate(r) < 0) return;
+    const prev = sorted[i - 1];
+    rankOf.set(r.id, prev && rate(prev) === rate(r) ? rankOf.get(prev.id)! : i + 1);
+  });
   const cols: Col<PreRow>[] = [
-    { label: 'ランク', get: blank },
+    { label: 'ランク', get: (r) => (r.id === 'all' ? '' : String(rankOf.get(r.id) ?? '')) },
     { label: '前確担当', get: (r) => r.name },
     { label: '部署', get: (r) => r.departmentName },
     { label: '前確対応数', get: (r) => String(r.tossCount) },
     { label: '前確OK', get: (r) => String(r.preOk) },
-    { label: '対象外数', get: blank },
-    { label: 'OK後対応数', get: blank },
+    { label: '対象外数', get: (r) => String(r.noTransfer) },
+    { label: 'アポイント', get: (r) => String(r.appointment) },
     { label: '前確通過率', get: (r) => pct(r.preOk, r.tossCount) },
     { label: 'リスケ', get: (r) => String(r.reschedule) },
     { label: '前連失注', get: (r) => String(r.zenrenLost) },
     { label: 'リスケ・前失合計', get: (r) => String(r.reschedule + r.zenrenLost) },
     { label: 'リスケ・前失率', get: blank },
-    { label: '成約法人数', get: blank },
-    { label: '前確OKに対しての法人成約率', get: blank },
-    { label: '成約拠点数', get: blank },
-    { label: '複数拠点比率', get: blank },
-    { label: '保留A法人数', get: blank },
-    { label: '保留B法人数', get: blank },
+    { label: '成約法人数', get: (r) => String(r.closedCorps) },
+    { label: '前確OKに対しての法人成約率', get: (r) => pct(r.closedCorps, r.preOk) },
+    { label: '成約拠点数', get: (r) => String(r.closedSites) },
+    { label: '複数拠点比率', get: (r) => pct(r.closedSites, r.closedCorps) },
+    { label: '保留A法人数', get: (r) => String(r.holdA) },
+    { label: '保留B法人数', get: (r) => String(r.holdB) },
     { label: '評価', get: blank },
   ];
-  return <FlatTable cols={cols} rows={rows.map((r) => ({ key: r.id, row: r }))} total={total} totalLabel="ALL" empty="該当者が選ばれていません(上の「該当者の選択」から選んでください)" />;
+  return <FlatTable cols={cols} rows={sorted.map((r) => ({ key: r.id, row: r }))} total={total} totalLabel="ALL" empty="該当者が選ばれていません(上の「該当者の選択」から選んでください)" />;
 }
 
 type ClRow = Row & { deptName: string };

@@ -64,7 +64,7 @@ class DepartmentSummaryService {
   async build(period: string) {
     if (!PERIOD_RE.test(period)) throw new BadRequestException('対象月の形式が正しくありません');
 
-    const [departments, users, statuses, shiftRows, reportFields, entries, tosses, appointments, budgets] = await Promise.all([
+    const [departments, users, statuses, shiftRows, reportFields, entries, tosses, appointments, budgets, etRows] = await Promise.all([
       this.prisma.department.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
       this.prisma.user.findMany({
         where: { deletedAt: null, status: { not: 'RETIRED' } },
@@ -77,13 +77,14 @@ class DepartmentSummaryService {
       this.prisma.finalReportEntry.findMany({ where: { date: { startsWith: period } }, select: { userId: true, values: true } }),
       this.prisma.tossCase.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { id: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true },
+        select: { id: true, caseName: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true },
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
         select: { tossCaseId: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
+      this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
     ]);
 
     const statusById = new Map(statuses.map((s) => [s.id, s]));
@@ -113,6 +114,9 @@ class DepartmentSummaryService {
     const isPreOk = (id: string | null) => matches(st(id), ['PROGRESS_PRE_CONFIRM_OK'], ['前確OK']);
     const isInvalidAppo = (id: string | null) =>
       matches(st(id), ['PROG_CANCELLED', 'PROG_NO_TRANSFER', 'PROG_BACK_TO_AP'], ['キャンセル', '取次不可', 'AP戻し']);
+    const isNoTransfer = (id: string | null) => matches(st(id), ['PROG_NO_TRANSFER'], ['取次不可']);
+    const isHoldA = (id: string | null) => matches(st(id), ['PROG_HOLD_A'], ['保留A']);
+    const isHoldB = (id: string | null) => matches(st(id), ['PROG_HOLD_B'], ['保留B']);
     const isEt = (id: string | null) => matches(st(id), ['PROG_ET'], ['ET']);
     const isResche = (id: string | null) => matches(st(id), ['PROG_RESCHEDULE'], ['リスケ']);
     const isZenren = (id: string | null) => matches(st(id), ['PROG_LOST_ZENREN'], ['前連失注']);
@@ -172,7 +176,18 @@ class DepartmentSummaryService {
       .map((x) => {
         const mine = tosses.filter((t) => t.preConfirmStatusId === x.id);
         const user = users.find((u) => norm(u.name) === norm(x.displayName));
-        const appos = mine.map((t) => appoByToss.get(t.id)).filter((a): a is NonNullable<typeof a> => !!a);
+        const withAppo = mine.map((t) => ({ t, a: appoByToss.get(t.id) })).filter((x): x is { t: (typeof mine)[number]; a: NonNullable<typeof x.a> } => !!x.a);
+        const appos = withAppo.map((x) => x.a);
+        // 法人数=同じ店舗名は1法人(保留A/B)
+        const corps = (f: (id: string | null) => boolean) => new Set(withAppo.filter((x) => f(x.a.progressStatusId)).map((x) => norm(x.t.caseName) || x.t.id)).size;
+        // 成約法人数・成約拠点数(要望): この前確担当のトスの店舗名と同じ店舗の ET実績のうち、進捗が「ET」「成約」(=重説OK+ET)の行。
+        // 法人=申込名義(無ければ申込番号、店舗名)ごとに1、拠点=地点番号ごとに1(地点番号が無い行は行ごとに1)
+        const stores = new Set(mine.map((t) => norm(t.caseName)).filter(Boolean));
+        const closedRows = etRows
+          .map((e) => (e.values ?? {}) as Record<string, string>)
+          .filter((v) => ['ET', '成約'].includes(norm(v['進捗'])) && stores.has(norm(v['店舗名'])));
+        const closedCorps = new Set(closedRows.map((v) => norm(v['申込名義']) || norm(v['申込番号']) || norm(v['店舗名']))).size;
+        const closedSites = new Set(closedRows.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
         return {
           id: x.id,
           name: x.displayName,
@@ -181,6 +196,13 @@ class DepartmentSummaryService {
           preOk: mine.filter((t) => isPreOk(t.progressStatusId)).length,
           reschedule: appos.filter((a) => isResche(a.progressStatusId)).length,
           zenrenLost: appos.filter((a) => isZenren(a.progressStatusId)).length,
+          // 対象外=取次不可。アポイント=取次不可を除いた、商談を実施できた数(要望)
+          noTransfer: appos.filter((a) => isNoTransfer(a.progressStatusId)).length,
+          appointment: appos.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)).length,
+          holdA: corps(isHoldA),
+          holdB: corps(isHoldB),
+          closedCorps,
+          closedSites,
         };
       });
     return {
