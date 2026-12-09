@@ -100,7 +100,7 @@ export function BulkImportAppointmentsModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 確認画面(要望: トス実績と同じく、取り込む前に何件あるか・案件の一覧を見られる)
-  const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number } | null>(null);
+  const [check, setCheck] = useState<{ rows: Record<string, unknown>[]; shown: Record<string, string>[]; skipped: number; duplicates: number; simpleFound: boolean; simpleCount: number } | null>(null);
   const [summary, setSummary] = useState<{ created: number; updated: number; removed: number; skipped: number; duplicates: number; addedOptions: number } | null>(null);
 
   // 店舗名が一致する行は(日付が違っても)重複として取り込まない(要望)
@@ -117,7 +117,9 @@ export function BulkImportAppointmentsModal({
     }
     const header = table[0];
     const dataLines = table.slice(1);
-    const idx = (label: string) => header.findIndex((h) => h.trim() === label);
+    // 全角半角・空白の違いは無視して見出しを探す(「簡易前確」が読まれない原因になりやすいため)
+    const normHead = (v: string) => v.normalize('NFKC').replace(/\s/g, '');
+    const idx = (label: string) => header.findIndex((h) => normHead(h) === normHead(label));
     const col = Object.fromEntries(Object.entries(HEADER_LABELS).map(([key, label]) => [key, idx(label)])) as Record<
       keyof typeof HEADER_LABELS,
       number
@@ -376,7 +378,7 @@ export function BulkImportAppointmentsModal({
         return;
       }
       if (dry) {
-        setCheck({ rows, shown, skipped, duplicates });
+        setCheck({ rows, shown, skipped, duplicates, simpleFound: col.simplePreConfirm >= 0, simpleCount: rows.filter((r) => !!r.simplePreConfirm).length });
         return;
       }
       const res = await api.post<{ count: number; updated: number; removed: number }>('/appointments/bulk-create', { rows, periodMonth, replace: true });
@@ -413,6 +415,7 @@ export function BulkImportAppointmentsModal({
                   ['取り込む', check.rows.length, 'var(--color-primary)'],
                   ['重複(表の中で店舗名が同じ)', check.duplicates, 'var(--color-warning, #b45309)'],
                   ['空行・店舗名なし', check.skipped, 'var(--color-text-faint)'],
+                  ['簡易前確が入る行', check.simpleCount, check.simpleFound ? 'var(--color-success)' : 'var(--color-danger)'],
                 ].map(([label, n, color]) => (
                   <div key={String(label)} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: '4px 10px', minWidth: 90 }}>
                     <b style={{ display: 'block', fontSize: 16, color: String(color) }}>{n}</b>
@@ -420,6 +423,9 @@ export function BulkImportAppointmentsModal({
                   </div>
                 ))}
               </div>
+              {!check.simpleFound && (
+                <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0 }}>貼った表の見出しに「簡易前確」が見つかりません。見出し行ごと貼れているか確認してください。</p>
+              )}
               <p style={{ fontSize: 12, color: 'var(--color-danger)', margin: 0, lineHeight: 1.6 }}>
                 {formatPeriodMonth(periodMonth)}のアポ詳細を、この表に入れ替えます。店舗名が同じ行は表の内容に置き換わり(手で直した項目だけは残ります)、
                 表に無い行は一覧から外れます。
