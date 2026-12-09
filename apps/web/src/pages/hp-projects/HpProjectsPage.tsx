@@ -4,7 +4,7 @@ import { AppLayout } from '../../components/AppLayout';
 import { ImageAddButtons, NoteImageList, postNoteImages, shrinkImages, useImageDrop } from '../../components/NoteImages';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { api, ApiError } from '../../lib/api';
-import { buildRequestText, parseCollected, HpField } from '../../lib/hpProject';
+import { buildRequestText, FieldBlock, groupFields, parseCollected, shopNameFromFound, HpField } from '../../lib/hpProject';
 import { SaveState, useHpAutosave } from '../../lib/useHpAutosave';
 
 interface Template {
@@ -87,9 +87,22 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
   const { data: templates } = useQuery({ queryKey: ['hp-templates'], queryFn: () => api.get<Template[]>('/hp-projects/templates') });
   const [keyword, setKeyword] = useState('');
   const [creating, setCreating] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [shop, setShop] = useState('');
   const [templateId, setTemplateId] = useState('');
+  // 新規作成のしかた: 手打ち(一個ずつ入力) / 貼り付け(回収した文をまとめて振り分け)
+  const [mode, setMode] = useState<'manual' | 'paste'>('manual');
+  const [paste, setPaste] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // お客様に送る前のフォーマット(依頼文)を、業種を選んでコピー(要望: 新規作成の前に回収するため)
+  const copyFormat = async (t: Template) => {
+    await copyText(buildRequestText(t.name, '', t.fields));
+    setCopiedId(t.id);
+    window.setTimeout(() => setCopiedId((c) => (c === t.id ? null : c)), 2500);
+  };
 
   const rows = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
@@ -99,13 +112,45 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
   const create = async () => {
     const tid = templateId || templates?.[0]?.id;
     if (!tid) return setError('業種がありません。先に「業種を管理」で追加してください');
+    const tpl = templates?.find((t) => t.id === tid);
+    if (mode === 'paste' && !paste.trim()) return setError('回収した文章を貼り付けてください');
+    setBusy(true);
+    setError(null);
     try {
-      const p = await api.post<{ id: string }>('/hp-projects', { shopName: shop, templateId: tid });
+      let shopName = shop.trim();
+      const text = paste.trim();
+      const parsed = mode === 'paste' && tpl ? parseCollected(text, tpl.fields) : null;
+      // 店名が空なら、貼った内容の「店舗名」の項目から入れる
+      if (!shopName && parsed) shopName = shopNameFromFound(parsed.found, tpl!.fields);
+      const p = await api.post<{ id: string }>('/hp-projects', { shopName, templateId: tid });
+      if (parsed && text) {
+        // 貼った文は項目に入ったかどうかにかかわらず必ず残す(消えるのが一番まずい)。
+        // 先に端末へ控えを書き、送れなくても案件を開いたときに自動で再送される
+        const keys = Object.keys(parsed.found);
+        const memo = keys.length ? (parsed.rest ? `【振り分けできなかった内容】\n${parsed.rest}` : '') : `【貼り付け】\n${text}`;
+        const patch = { ...(shopName ? { shopName } : {}), answers: parsed.found, ...(memo ? { memo } : {}), appendPasted: text };
+        const backupKey = `hpProject.pending:${p.id}`;
+        try {
+          localStorage.setItem(backupKey, JSON.stringify(patch));
+        } catch {
+          /* 控えが書けなくても送信は続ける */
+        }
+        try {
+          await api.patch(`/hp-projects/${p.id}`, patch);
+          localStorage.removeItem(backupKey);
+        } catch {
+          /* 送れなかった分は案件を開いたとき自動で再送される */
+        }
+      }
       setCreating(false);
       setShop('');
+      setPaste('');
+      setMode('manual');
       onOpen(p.id);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '作成できませんでした');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -113,6 +158,7 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
     <div style={{ maxWidth: 760, margin: '0 auto', padding: isPhone ? '8px 10px 80px' : '12px 16px' }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8 }}>
         <b style={{ fontSize: 15, flex: 1 }}>HP制作情報</b>
+        <button onClick={() => setFormatOpen(true)}>フォーマットコピー</button>
         <button onClick={onTemplates}>業種を管理</button>
         <button className="btn-primary" onClick={() => setCreating(true)}>
           ＋ 新規
@@ -140,12 +186,35 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
           </div>
         </button>
       ))}
+      {formatOpen && (
+        <div className="modal-backdrop" style={isPhone ? { alignItems: 'flex-end', padding: 0 } : undefined} onClick={() => setFormatOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: isPhone ? '100%' : 380, maxHeight: '80vh', overflow: 'auto', padding: '16px 18px calc(18px + env(safe-area-inset-bottom))', borderRadius: isPhone ? '18px 18px 0 0' : undefined }}>
+            <b style={{ fontSize: 14 }}>フォーマットコピー</b>
+            <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '6px 0 10px' }}>業種を選ぶと、お客様に送る「この情報ください」の文面をコピーします。</p>
+            {(templates ?? []).map((t) => (
+              <button key={t.id} onClick={() => void copyFormat(t)} style={{ display: 'flex', width: '100%', textAlign: 'left', padding: '10px 11px', marginBottom: 6, background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 8 }}>
+                <span style={{ flex: 1, fontSize: 13 }}>{t.name}</span>
+                <span style={{ fontSize: 12, color: copiedId === t.id ? 'var(--color-success)' : 'var(--color-text-muted)' }}>{copiedId === t.id ? 'コピーしました ✓' : 'コピー'}</span>
+              </button>
+            ))}
+            {(templates ?? []).length === 0 && <p style={{ fontSize: 12 }}>業種がありません。「業種を管理」で追加してください。</p>}
+            <div style={{ textAlign: 'right', marginTop: 10 }}>
+              <button onClick={() => setFormatOpen(false)}>閉じる</button>
+            </div>
+          </div>
+        </div>
+      )}
       {creating && (
         <div className="modal-backdrop" style={isPhone ? { alignItems: 'flex-end', padding: 0 } : undefined}>
-          <div className="modal" style={{ width: isPhone ? '100%' : 380, padding: '16px 18px calc(18px + env(safe-area-inset-bottom))', borderRadius: isPhone ? '18px 18px 0 0' : undefined }}>
+          <div className="modal" style={{ width: isPhone ? '100%' : 420, maxHeight: '90vh', overflow: 'auto', padding: '16px 18px calc(18px + env(safe-area-inset-bottom))', borderRadius: isPhone ? '18px 18px 0 0' : undefined }}>
             <b style={{ fontSize: 14 }}>新しいHP制作情報</b>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', margin: '12px 0 4px' }}>店名(あとからでも入力できます)</div>
-            <input value={shop} onChange={(e) => setShop(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: 8 }} />
+            <div style={{ display: 'flex', gap: 6, margin: '10px 0 0' }}>
+              {([['manual', '一つずつ入力'], ['paste', '回収した情報を貼り付け']] as const).map(([m, label]) => (
+                <button key={m} onClick={() => setMode(m)} className={mode === m ? 'btn-primary' : undefined} style={{ flex: 1, fontSize: 12 }}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', margin: '12px 0 4px' }}>業種</div>
             <select value={templateId || templates?.[0]?.id || ''} onChange={(e) => setTemplateId(e.target.value)} style={{ width: '100%', padding: 8 }}>
               {(templates ?? []).map((t) => (
@@ -154,10 +223,19 @@ function ProjectList({ onOpen, onTemplates }: { onOpen: (id: string) => void; on
                 </option>
               ))}
             </select>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', margin: '12px 0 4px' }}>店名(あとからでも入力できます{mode === 'paste' ? '。空なら貼った内容の店舗名から入れます' : ''})</div>
+            <input value={shop} onChange={(e) => setShop(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: 8 }} />
+            {mode === 'paste' && (
+              <>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', margin: '12px 0 4px' }}>お客様から届いた文章</div>
+                <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={8} placeholder="「項目名：内容」の形の文章をそのまま貼る。項目に振り分けて作成します(貼った全文は履歴にも残ります)" style={{ width: '100%', boxSizing: 'border-box', padding: 8, resize: 'vertical' }} />
+              </>
+            )}
+            {error && <p style={{ color: 'var(--color-danger)', fontSize: 12, margin: '8px 0 0' }}>{error}</p>}
             <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-              <button onClick={() => setCreating(false)}>キャンセル</button>
-              <button className="btn-primary" onClick={create}>
-                作成
+              <button onClick={() => { setCreating(false); setError(null); }}>キャンセル</button>
+              <button className="btn-primary" onClick={() => void create()} disabled={busy}>
+                {busy ? '作成中…' : mode === 'paste' ? '振り分けて作成' : '作成'}
               </button>
             </div>
           </div>
@@ -307,6 +385,7 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const card: React.CSSProperties = { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 8, padding: isPhone ? '10px 10px' : '10px 12px', marginBottom: 10 };
   const lab: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: 4 };
   const filled = fields.filter((f) => (answers[f.key] ?? '').trim()).length;
+  const blocks = groupFields(fields);
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto', padding: isPhone ? '8px 10px 90px' : '12px 16px' }}>
@@ -360,16 +439,28 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <div style={card}>
         <div style={{ ...lab, marginBottom: 8 }}>掲載内容</div>
-        {fields.map((f) => (
-          <div key={f.key} style={{ marginBottom: 10 }}>
-            <div style={{ fontSize: 12, fontWeight: 700 }}>
-              {f.label}
-              {(answers[f.key] ?? '').trim() ? <span style={{ color: 'var(--color-success)', marginLeft: 6, fontSize: 11 }}>✓</span> : <span style={{ color: 'var(--color-warning)', marginLeft: 6, fontSize: 11 }}>未入力</span>}
+        {blocks.map((b, bi) =>
+          b.type === 'field' ? (
+            <div key={b.field.key} style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 12, fontWeight: 700 }}>
+                {b.field.label}
+                {(answers[b.field.key] ?? '').trim() ? <span style={{ color: 'var(--color-success)', marginLeft: 6, fontSize: 11 }}>✓</span> : <span style={{ color: 'var(--color-warning)', marginLeft: 6, fontSize: 11 }}>未入力</span>}
+              </div>
+              {b.field.hint && <div style={{ fontSize: 11, color: 'var(--color-text-faint)', marginBottom: 3 }}>{b.field.hint}</div>}
+              <AutoTextarea value={answers[b.field.key] ?? ''} onChange={(v) => setAnswer(b.field.key, v)} placeholder={b.field.example} style={input} />
             </div>
-            {f.hint && <div style={{ fontSize: 11, color: 'var(--color-text-faint)', marginBottom: 3 }}>{f.hint}</div>}
-            <AutoTextarea value={answers[f.key] ?? ''} onChange={(v) => setAnswer(f.key, v)} placeholder={f.example} style={input} />
-          </div>
-        ))}
+          ) : (
+            <MenuCard
+              key={`menu${b.no}`}
+              block={b}
+              first={!blocks.slice(0, bi).some((x) => x.type === 'menu')}
+              answers={answers}
+              setAnswer={setAnswer}
+              isPhone={isPhone}
+              input={input}
+            />
+          ),
+        )}
         {fields.length === 0 && <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>この業種には項目がありません。「業種を管理」で項目を追加してください。</p>}
       </div>
 
@@ -382,9 +473,11 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
 
       <div style={card}>
-        <div style={lab}>メモ(自由欄)</div>
+        <div style={lab}>メモ(こだわり・おすすめなど)</div>
         <AutoTextarea
           value={memo}
+          placeholder="例：こだわり・おすすめ(自家製のタレ／一番人気は○○／季節限定メニューあり など)"
+
           onChange={(v) => {
             setMemo(v);
             queue({ memo: v });
@@ -408,6 +501,82 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
           この案件を削除
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 掲載項目(メニュー・サービス・商品など)1つ分のカード(要望: 分かりやすいUI)。
+ * 名称・料金/条件を横に並べ、説明文は下に。1つ目に入力のしかた(説明)を一度だけ出す。使わない枠は「該当なし」ボタンでまとめて入れる。
+ */
+function MenuCard({ block, first, answers, setAnswer, isPhone, input }: { block: Extract<FieldBlock, { type: 'menu' }>; first: boolean; answers: Record<string, string>; setAnswer: (key: string, value: string) => void; isPhone: boolean; input: React.CSSProperties }) {
+  const val = (key: string) => (answers[key] ?? '').trim();
+  const anyFilled = block.parts.some((p) => val(p.field.key));
+  const [open, setOpen] = useState<boolean | null>(null);
+  const isOpen = open ?? (first || anyFilled);
+  const name = block.parts.find((p) => /名称/.test(p.sub));
+  const price = block.parts.find((p) => /料金|条件/.test(p.sub));
+  const desc = block.parts.find((p) => /説明/.test(p.sub));
+  const others = block.parts.filter((p) => p !== name && p !== price && p !== desc);
+  const allNone = block.parts.every((p) => val(p.field.key) === '該当なし');
+  const done = block.parts.filter((p) => val(p.field.key)).length;
+  const subLab: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: 2 };
+  const one = (p: { field: HpField; sub: string }, multi = false) => (
+    <div key={p.field.key}>
+      <div style={subLab}>{p.sub}</div>
+      {multi ? (
+        <AutoTextarea value={answers[p.field.key] ?? ''} onChange={(v) => setAnswer(p.field.key, v)} placeholder={p.field.example} minRows={3} style={input} />
+      ) : (
+        <input value={answers[p.field.key] ?? ''} onChange={(e) => setAnswer(p.field.key, e.target.value)} placeholder={p.field.example} style={input} />
+      )}
+    </div>
+  );
+  return (
+    <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, marginBottom: 8, background: 'var(--color-bg)' }}>
+      <button onClick={() => setOpen(!isOpen)} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '8px 10px', background: 'transparent', border: 'none' }}>
+        <b style={{ fontSize: 13 }}>掲載項目{block.no}</b>
+        <span style={{ flex: 1, fontSize: 12, color: 'var(--color-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {allNone ? '該当なし' : [name && val(name.field.key), price && val(price.field.key)].filter(Boolean).join('　') || ''}
+        </span>
+        <span style={{ fontSize: 11, color: done === block.parts.length ? 'var(--color-success)' : done ? 'var(--color-warning)' : 'var(--color-text-faint)' }}>
+          {done}/{block.parts.length}
+        </span>
+        <span style={{ fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
+      </button>
+      {isOpen && (
+        <div style={{ padding: '0 10px 10px' }}>
+          {first && name && (
+            <details style={{ marginBottom: 8 }}>
+              <summary style={{ fontSize: 11, color: 'var(--color-primary)', cursor: 'pointer' }}>入力のしかた</summary>
+              <div style={{ fontSize: 11, color: 'var(--color-text-faint)', marginTop: 4, lineHeight: 1.5 }}>
+                {[name, price, desc].filter(Boolean).map((p) => (
+                  <div key={p!.field.key}>
+                    <b>{p!.sub}</b>: {p!.field.hint}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+          <div style={{ display: 'grid', gridTemplateColumns: isPhone ? '1fr' : '1fr 1fr', gap: 8 }}>
+            {name && one(name)}
+            {price && one(price)}
+          </div>
+          {desc && <div style={{ marginTop: 8 }}>{one(desc, true)}</div>}
+          {others.map((p) => (
+            <div key={p.field.key} style={{ marginTop: 8 }}>
+              {one(p, true)}
+            </div>
+          ))}
+          <div style={{ textAlign: 'right', marginTop: 6 }}>
+            <button
+              onClick={() => block.parts.forEach((p) => setAnswer(p.field.key, allNone ? '' : '該当なし'))}
+              style={{ fontSize: 11, padding: '1px 8px' }}
+            >
+              {allNone ? '該当なしを取り消す' : 'この枠は該当なし'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

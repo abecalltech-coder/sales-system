@@ -68,3 +68,42 @@ export function parseCollected(text: string, fields: HpField[]): { found: Record
   }
   return { found: out, rest: rest.join('\n').trim() };
 }
+
+/** 振り分けた内容の「店舗名」の項目から店名を取り出す(1行目、フリガナなどの括弧より前) */
+export function shopNameFromFound(found: Record<string, string>, fields: HpField[]): string {
+  const f = fields.find((x) => /店舗名|店名|屋号|会社名|法人名/.test(x.label) && (found[x.key] ?? '').trim());
+  if (!f) return '';
+  const first = found[f.key].split('\n')[0].trim();
+  const name = first.replace(/\s*[（(].*$/, '').trim();
+  return name.length > 0 && name.length <= 60 ? name : '';
+}
+
+export type FieldBlock =
+  | { type: 'field'; field: HpField }
+  | { type: 'menu'; no: number; parts: { field: HpField; sub: string }[] };
+
+/**
+ * 「掲載項目1｜名称」「掲載項目1｜料金・条件」…のように番号つきで並ぶ項目を、番号ごとの1まとまりにする
+ * (要望: メニューなどの掲載項目をわかりやすい画面に)。ほかの項目はそのまま。まとまりは最初に出た位置に置く。
+ */
+export function groupFields(fields: HpField[]): FieldBlock[] {
+  const RE = /^掲載項目\s*(\d+)\s*[｜|]\s*(.+)$/;
+  const blocks: FieldBlock[] = [];
+  const menus = new Map<number, Extract<FieldBlock, { type: 'menu' }>>();
+  for (const f of fields) {
+    const m = RE.exec(f.label.normalize('NFKC').replace(/｜/g, '|'));
+    if (!m) {
+      blocks.push({ type: 'field', field: f });
+      continue;
+    }
+    const no = Number(m[1]);
+    let b = menus.get(no);
+    if (!b) {
+      b = { type: 'menu', no, parts: [] };
+      menus.set(no, b);
+      blocks.push(b);
+    }
+    b.parts.push({ field: f, sub: m[2].trim() });
+  }
+  return blocks;
+}
