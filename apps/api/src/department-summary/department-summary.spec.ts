@@ -53,7 +53,7 @@ function prismaMock() {
     },
     appointment: {
       findMany: jest.fn().mockResolvedValue([
-        { tossCaseId: 't1', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: 3 },
+        { tossCaseId: 't1', caseName: '店舗A', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: 3 },
         { tossCaseId: 't2', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-cancel', meetingStatusId: 'ms-before', anshinBizPoints: null },
         { tossCaseId: null, apStaffName: '別の人', closerStatusId: 'cl-sato', progressStatusId: 'ap-zenren', meetingStatusId: 'ms-before', anshinBizPoints: 2 },
         { tossCaseId: 'm1', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: null },
@@ -108,6 +108,8 @@ describe('部署別サマリー', () => {
     });
     // CL: アポは「CL」欄が本人の案件(3件)
     expect(cl).toMatchObject({ tossCount: 0, preOk: 0, meetingDone: 1, et: 1, zenrenLost: 1, remainingVisit: 2, points: 5 });
+    // CLのクローザー数値: 自分の商談案件(店舗A)のET実績=1法人・2地点、有効商談数=取次不可を除く商談実施=1
+    expect(cl).toMatchObject({ validMeetings: 1, closedCorps: 1, closedSites: 2, holdA: 0, holdB: 0, noTransferCorps: 0, lostCorps: 0 });
   });
 
   it('前確担当の表: 対象外=取次不可、アポイント=取次不可を除く商談実施、成約法人/拠点、保留', async () => {

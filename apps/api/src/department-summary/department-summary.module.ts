@@ -81,7 +81,7 @@ class DepartmentSummaryService {
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { tossCaseId: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
+        select: { tossCaseId: true, caseName: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
       this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
@@ -117,6 +117,11 @@ class DepartmentSummaryService {
     const isNoTransfer = (id: string | null) => matches(st(id), ['PROG_NO_TRANSFER'], ['取次不可']);
     const isHoldA = (id: string | null) => matches(st(id), ['PROG_HOLD_A'], ['保留A']);
     const isHoldB = (id: string | null) => matches(st(id), ['PROG_HOLD_B'], ['保留B']);
+    // 失注・月内失注(前連失注は別の列で数えるので含めない)
+    const isLost = (id: string | null) => {
+      const o = st(id);
+      return !!o && o.internalCode !== 'PROG_LOST_ZENREN' && (o.internalCode.startsWith('PROG_LOST_') || o.displayName.trim().startsWith('失注') || o.displayName.trim() === '月内失注');
+    };
     const isEt = (id: string | null) => matches(st(id), ['PROG_ET'], ['ET']);
     const isResche = (id: string | null) => matches(st(id), ['PROG_RESCHEDULE'], ['リスケ']);
     const isZenren = (id: string | null) => matches(st(id), ['PROG_LOST_ZENREN'], ['前連失注']);
@@ -131,6 +136,17 @@ class DepartmentSummaryService {
     const appoByToss = new Map(appointments.filter((a) => a.tossCaseId).map((a) => [a.tossCaseId!, a]));
     const budgetOf = new Map(budgets.map((b) => [b.userId, (b.values ?? {}) as Record<string, string>]));
 
+    // 法人数・成約法人数・成約拠点数の数え方(前確担当・クローザー共通。要望)
+    // - 法人数: 店舗名ごとに1
+    // - 成約: その人の案件と同じ店舗名の ET実績のうち、進捗が「ET」「成約」(=重説OK+ET)の行。法人=申込名義(無ければ申込番号、店舗名)ごとに1、拠点=地点番号ごとに1(地点番号が無い行は行ごとに1)
+    const etValues = etRows.map((e) => (e.values ?? {}) as Record<string, string>);
+    const closedOf = (stores: Set<string>) => {
+      const rowsHit = etValues.filter((v) => ['ET', '成約'].includes(norm(v['進捗'])) && stores.has(norm(v['店舗名'])));
+      return {
+        corps: new Set(rowsHit.map((v) => norm(v['申込名義']) || norm(v['申込番号']) || norm(v['店舗名']))).size,
+        sites: new Set(rowsHit.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size,
+      };
+    };
     const rowFor = (u: (typeof users)[number]) => {
       const name = norm(u.name);
       const roles = u.roles.map((r) => r.role.code);
@@ -146,6 +162,9 @@ class DepartmentSummaryService {
         : appointments.filter((a) => (isCl ? norm(st(a.closerStatusId)?.displayName) === name : norm(a.apStaffName) === name));
       const h = hours.get(u.id) ?? 0;
       const c = calls.get(u.id) ?? 0;
+      // クローザー数値(要望): 自分の商談案件(アポ実績のCLが本人)を、前確担当と同じ拾い方で数える
+      const corpsBy = (f: (id: string | null) => boolean) => new Set(myAppos.filter((a) => f(a.progressStatusId)).map((a) => norm(a.caseName) || a.tossCaseId || a.idempotencyKey || '')).size;
+      const closed = isCl ? closedOf(new Set(myAppos.map((a) => norm(a.caseName)).filter(Boolean))) : { corps: 0, sites: 0 };
       return {
         userId: u.id,
         name: u.name,
@@ -162,6 +181,14 @@ class DepartmentSummaryService {
         zenrenLost: myAppos.filter((a) => isZenren(a.progressStatusId)).length,
         remainingVisit: myAppos.filter((a) => isRemaining(a.meetingStatusId)).length,
         points: myAppos.reduce((a, x) => a + (x.anshinBizPoints ?? 0), 0),
+        // 有効商談数=取次不可を除く、商談を実施できた数
+        validMeetings: myAppos.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)).length,
+        closedCorps: closed.corps,
+        closedSites: closed.sites,
+        holdA: isCl ? corpsBy(isHoldA) : 0,
+        holdB: isCl ? corpsBy(isHoldB) : 0,
+        noTransferCorps: isCl ? corpsBy(isNoTransfer) : 0,
+        lostCorps: isCl ? corpsBy(isLost) : 0,
         budget: budgetOf.get(u.id) ?? {},
       };
     };
@@ -180,14 +207,7 @@ class DepartmentSummaryService {
         const appos = withAppo.map((x) => x.a);
         // 法人数=同じ店舗名は1法人(保留A/B)
         const corps = (f: (id: string | null) => boolean) => new Set(withAppo.filter((x) => f(x.a.progressStatusId)).map((x) => norm(x.t.caseName) || x.t.id)).size;
-        // 成約法人数・成約拠点数(要望): この前確担当のトスの店舗名と同じ店舗の ET実績のうち、進捗が「ET」「成約」(=重説OK+ET)の行。
-        // 法人=申込名義(無ければ申込番号、店舗名)ごとに1、拠点=地点番号ごとに1(地点番号が無い行は行ごとに1)
-        const stores = new Set(mine.map((t) => norm(t.caseName)).filter(Boolean));
-        const closedRows = etRows
-          .map((e) => (e.values ?? {}) as Record<string, string>)
-          .filter((v) => ['ET', '成約'].includes(norm(v['進捗'])) && stores.has(norm(v['店舗名'])));
-        const closedCorps = new Set(closedRows.map((v) => norm(v['申込名義']) || norm(v['申込番号']) || norm(v['店舗名']))).size;
-        const closedSites = new Set(closedRows.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
+        const closed = closedOf(new Set(mine.map((t) => norm(t.caseName)).filter(Boolean)));
         return {
           id: x.id,
           name: x.displayName,
@@ -201,8 +221,8 @@ class DepartmentSummaryService {
           appointment: appos.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)).length,
           holdA: corps(isHoldA),
           holdB: corps(isHoldB),
-          closedCorps,
-          closedSites,
+          closedCorps: closed.corps,
+          closedSites: closed.sites,
         };
       });
     return {

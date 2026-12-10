@@ -28,6 +28,14 @@ interface Row {
   zenrenLost: number;
   remainingVisit: number;
   points: number;
+  /** 有効商談数=取次不可を除く、商談を実施できた数 */
+  validMeetings: number;
+  closedCorps: number;
+  closedSites: number;
+  holdA: number;
+  holdB: number;
+  noTransferCorps: number;
+  lostCorps: number;
   budget: Record<string, string>;
 }
 
@@ -114,6 +122,13 @@ function totalRow(rows: Row[]): Row {
     zenrenLost: sum((r) => r.zenrenLost),
     remainingVisit: sum((r) => r.remainingVisit),
     points: sum((r) => r.points),
+    validMeetings: sum((r) => r.validMeetings),
+    closedCorps: sum((r) => r.closedCorps),
+    closedSites: sum((r) => r.closedSites),
+    holdA: sum((r) => r.holdA),
+    holdB: sum((r) => r.holdB),
+    noTransferCorps: sum((r) => r.noTransferCorps),
+    lostCorps: sum((r) => r.lostCorps),
     budget,
   };
 }
@@ -325,7 +340,8 @@ function PreConfirmTable({ rows }: { rows: PreRow[] }) {
     { label: 'リスケ', get: (r) => String(r.reschedule) },
     { label: '前連失注', get: (r) => String(r.zenrenLost) },
     { label: 'リスケ・前失合計', get: (r) => String(r.reschedule + r.zenrenLost) },
-    { label: 'リスケ・前失率', get: blank },
+    // リスケ・前連失注を有効商談数(=アポイント)で割った%
+    { label: 'リスケ・前失率', get: (r) => pct(r.reschedule + r.zenrenLost, r.appointment) },
     { label: '成約法人数', get: (r) => String(r.closedCorps) },
     { label: '前確OKに対しての法人成約率', get: (r) => pct(r.closedCorps, r.preOk) },
     { label: '成約拠点数', get: (r) => String(r.closedSites) },
@@ -339,7 +355,13 @@ function PreConfirmTable({ rows }: { rows: PreRow[] }) {
 
 type ClRow = Row & { deptName: string };
 
-/** クローザー数値関連(役職がCLのアカウント)。予算・成約・率などは算出方法が未定のため空欄 */
+/**
+ * クローザー数値関連(役職がCLのアカウント)。前確の表と同じ拾い方(要望):
+ * - 自分の商談案件=アポ実績のCLが本人の案件。成約法人数・成約拠点数=その店舗名のET実績の進捗が「ET」「成約」(重説OK+ET)。法人=申込名義ごと、拠点=地点番号ごと
+ * - 法人成約率=成約法人数÷有効商談数(取次不可を除く、商談を実施できた数)、複数拠点比率=成約拠点数÷成約法人数、成約拠点数進捗=成約拠点数÷成約拠点数予算
+ * - 保留A・B/失注・月内失注/取次不可の法人数=アポ実績の進捗(店舗名ごとに1)
+ * 予算(法人成約数・複数拠点比率)・即決率・案件決着率・手書き明細・CL評価は算出方法が未定のため空欄
+ */
 function CloserTable({ rows }: { rows: ClRow[] }) {
   const blank = () => '';
   const total = totalRow(rows) as ClRow;
@@ -348,21 +370,21 @@ function CloserTable({ rows }: { rows: ClRow[] }) {
     { label: 'CL担当', get: (r) => r.name },
     { label: '部署', get: (r) => r.deptName },
     { label: '法人成約数予算', get: blank },
-    { label: '成約拠点数予算', get: blank },
+    { label: '成約拠点数予算', get: (r) => r.budget.contractSites ?? '' },
     { label: '複数拠点比率予算', get: blank },
     { label: '訪問数', get: (r) => String(r.meetingDone) },
-    { label: '成約法人数', get: blank },
-    { label: '成約拠点数', get: blank },
-    { label: '成約拠点数進捗', get: blank },
-    { label: '法人成約率', get: blank },
-    { label: '複数拠点比率', get: blank },
+    { label: '成約法人数', get: (r) => String(r.closedCorps) },
+    { label: '成約拠点数', get: (r) => String(r.closedSites) },
+    { label: '成約拠点数進捗', get: (r) => pct(r.closedSites, num(r.budget.contractSites)) },
+    { label: '法人成約率', get: (r) => pct(r.closedCorps, r.validMeetings) },
+    { label: '複数拠点比率', get: (r) => pct(r.closedSites, r.closedCorps) },
     { label: '即決率', get: blank },
     { label: '案件決着率', get: blank },
     { label: 'pt数', get: (r) => String(r.points) },
-    { label: '保留A法人数', get: blank },
-    { label: '保留B法人数', get: blank },
-    { label: '失注・月内失注法人数', get: blank },
-    { label: '取次不可法人数', get: blank },
+    { label: '保留A法人数', get: (r) => String(r.holdA) },
+    { label: '保留B法人数', get: (r) => String(r.holdB) },
+    { label: '失注・月内失注法人数', get: (r) => String(r.lostCorps) },
+    { label: '取次不可法人数', get: (r) => String(r.noTransferCorps) },
     { label: '手書き明細使用数', get: blank },
     { label: '手書き明細使用率', get: blank },
     { label: 'CL評価', get: blank },
