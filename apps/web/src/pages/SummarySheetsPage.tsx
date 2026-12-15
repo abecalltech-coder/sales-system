@@ -13,7 +13,22 @@ import { useMe } from '../hooks/useApi';
  * 算出方法が決まっていない列は空欄(指示があり次第埋める)。集計の定義は API department-summary.module.ts を参照。
  */
 
+/** AP/CLサマリー用の数(並びは [総数, 訪問, オンライン, 電気]。toss が null=トスアップしない(CL)) */
+interface RoleStats {
+  toss: number[] | null;
+  pre: number[];
+  resch: number[];
+  zen: number[];
+  nt: number[];
+  done: number[];
+  remain: number;
+  corp: number[];
+  site: number[];
+  match: number[];
+}
+
 interface Row {
+  rs: RoleStats;
   userId: string;
   name: string;
   roles: string[];
@@ -108,6 +123,7 @@ function totalRow(rows: Row[]): Row {
     if (has) budget[b.key] = String(sum((r) => num(r.budget[b.key])));
   }
   return {
+    rs: { toss: null, pre: [0, 0, 0, 0], resch: [0, 0, 0, 0], zen: [0, 0, 0, 0], nt: [0, 0, 0, 0], done: [0, 0, 0, 0], remain: 0, corp: [0, 0, 0, 0], site: [0, 0, 0, 0], match: [0, 0, 0, 0] },
     userId: 'total',
     name: '合計',
     roles: [],
@@ -207,28 +223,23 @@ export function SummarySheetsPage() {
               <PreConfirmTable rows={preRows} />
             </SummarySection>
 
-            <SummarySection title="■クローザー数値関連">
+            <SummarySection title="■CLサマリー(クローザー)">
               <PickButton title="クローザーの該当者の選択" accounts={accounts} selected={clIds} onConfirm={setClPick} />
-              <CloserTable rows={clRows} />
+              <RoleSummaryTable rows={clRows} isCl />
             </SummarySection>
 
             {apDepartments.length === 0 && (
-              <SummarySection title="■アポインター数値関連">
+              <SummarySection title="■APサマリー">
                 <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0 }}>役職がAPのアカウントがありません</p>
               </SummarySection>
             )}
             {apDepartments.map((d) => (
               <SummarySection
                 key={d.id}
-                title={`■${d.name} アポインター数値関連`}
-                actions={
-                  <button type="button" onClick={() => void copyDepartment(d)} style={{ fontSize: 11, padding: '2px 10px' }}>
-                    表をコピー
-                  </button>
-                }
+                title={`■${d.name} APサマリー`}
               >
                 {d.rows.length > 0 ? (
-                  <DepartmentTable period={period} deptName={d.name} rows={d.rows} metrics={metrics} />
+                  <RoleSummaryTable rows={d.rows} />
                 ) : (
                   <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0, padding: '8px 10px', border: '1px dashed var(--color-border)', borderRadius: 'var(--radius-md)' }}>
                     この部署に所属する役職AP(APリーダー)のアカウントがまだありません。ユーザー管理で「所属」と「役職」を設定すると表示されます。
@@ -577,5 +588,89 @@ function PickButton({ title, accounts, selected, onConfirm }: { title: string; a
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * APサマリー/CLサマリー(要望)。トスアップ・前確OK(総数/訪問/オンライン/電気)、リスケ・前連失注・取次不可・商談実施(総数/訪問/オンライン)、
+ * 残訪問、成約法人数・成約拠点数・当月マッチング数(総数/訪問/オンライン)。
+ * 率: 前確OK=トスアップに対して / リスケ・前連失注・取次不可・商談実施=同じ種別の前確OKに対して(電気の前確OKも総数に含む) / 成約法人・成約拠点・マッチング=同じ種別の商談実施に対して。
+ * CLはトスアップ・前確OKの率を出さず「-」(前確OKは担当アポ詳細の件数)
+ */
+function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+  if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0 }}>該当者がいません</p>;
+  const add = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] ?? 0));
+  const zero = (n: number) => Array.from({ length: n }, () => 0);
+  const keys = ['pre', 'resch', 'zen', 'nt', 'done', 'corp', 'site', 'match'] as const;
+  const all = rows.reduce<RoleStats>(
+    (t, r) => {
+      const n = { ...t, remain: t.remain + r.rs.remain, toss: r.rs.toss ? add(t.toss ?? zero(4), r.rs.toss) : t.toss };
+      for (const k of keys) n[k] = add(t[k], r.rs[k]);
+      return n;
+    },
+    { toss: null, pre: zero(4), resch: zero(4), zen: zero(4), nt: zero(4), done: zero(4), remain: 0, corp: zero(4), site: zero(4), match: zero(4) },
+  );
+  const pc = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : '-');
+  const th: React.CSSProperties = { background: '#073763', color: '#fff', fontSize: 10.5, padding: '4px 6px', borderRight: '1px solid #4a5f8c', lineHeight: 1.25, textAlign: 'center', whiteSpace: 'nowrap' };
+  const td: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', textAlign: 'center', lineHeight: 1.2 };
+  const K4 = ['総数', '訪問', 'オンライン', '電気'];
+  const K3 = K4.slice(0, 3);
+  type G = { title: string; kinds: string[]; cell: (s: RoleStats, i: number) => [string, string | null] };
+  const num = (v: number): [string, string | null] => [String(v), null];
+  const groups: G[] = [
+    { title: 'トスアップ', kinds: K4, cell: (s, i) => (s.toss ? num(s.toss[i]) : ['-', null]) },
+    { title: isCl ? '前確OK(担当アポ詳細)' : '前確OK(率=トスアップ比)', kinds: K4, cell: (s, i) => [String(s.pre[i]), s.toss ? pc(s.pre[i], s.toss[i]) : '-'] },
+    ...([['リスケ', 'resch'], ['前連失注', 'zen'], ['取次不可', 'nt'], ['商談実施', 'done']] as const).map(([t, k]): G => ({
+      title: `${t}(率=前確OK比)`,
+      kinds: K3,
+      cell: (s, i) => [String(s[k][i]), pc(s[k][i], s.pre[i])],
+    })),
+    { title: '残訪問', kinds: ['件数'], cell: (s) => num(s.remain) },
+    ...([['成約法人数', 'corp'], ['成約拠点数', 'site'], ['当月マッチング数', 'match']] as const).map(([t, k]): G => ({
+      title: `${t}(率=商談実施比)`,
+      kinds: K3,
+      cell: (s, i) => [String(s[k][i]), pc(s[k][i], s.done[i])],
+    })),
+  ];
+  const line = (key: string, label: string, s: RoleStats, bg?: string) => (
+    <tr key={key} style={bg ? { background: bg, fontWeight: 900 } : undefined}>
+      <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: bg ?? 'var(--color-surface)', zIndex: 1 }}>{label}</td>
+      {groups.flatMap((g) =>
+        g.kinds.map((_, i) => {
+          const [v, r] = g.cell(s, i);
+          return (
+            <td key={`${g.title}${i}`} style={td}>
+              {v}
+              {r !== null && <div style={{ fontSize: 9, color: 'var(--color-text-faint)', fontWeight: 400 }}>{r}</div>}
+            </td>
+          );
+        }),
+      )}
+    </tr>
+  );
+  return (
+    <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
+      <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content', minWidth: '100%' }}>
+        <thead>
+          <tr>
+            <th rowSpan={2} style={{ ...th, position: 'sticky', left: 0, zIndex: 2, minWidth: 80 }}>
+              {isCl ? 'CL' : 'AP'}
+            </th>
+            {groups.map((g) => (
+              <th key={g.title} colSpan={g.kinds.length} style={th}>
+                {g.title}
+              </th>
+            ))}
+          </tr>
+          <tr>
+            {groups.flatMap((g) => g.kinds.map((k) => <th key={`${g.title}${k}`} style={{ ...th, fontWeight: 400 }}>{k}</th>))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => line(r.userId, r.name, r.rs))}
+          {line('all', 'ALL', all, '#fff94d')}
+        </tbody>
+      </table>
+    </div>
   );
 }

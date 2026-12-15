@@ -109,6 +109,9 @@ describe('部署別サマリー', () => {
     // CL: アポは「CL」欄が本人の案件(3件)
     expect(cl).toMatchObject({ tossCount: 0, preOk: 0, meetingDone: 1, et: 1, zenrenLost: 1, remainingVisit: 2, points: 5 });
     // CLのクローザー数値: 自分の商談案件(店舗A)のET実績=1法人・2地点、有効商談数=取次不可を除く商談実施=1
+    // AP/CLサマリー: CLはトスアップ無し(null)、種別は [総数,訪問,オンライン,電気]
+    expect(cl.rs.toss).toBeNull();
+    expect(cl.rs.pre).toHaveLength(4);
     expect(cl).toMatchObject({ validMeetings: 1, closedCorps: 1, closedSites: 2, holdA: 0, holdB: 0, noTransferCorps: 0, lostCorps: 0 });
   });
 

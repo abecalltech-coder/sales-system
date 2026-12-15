@@ -77,11 +77,11 @@ class DepartmentSummaryService {
       this.prisma.finalReportEntry.findMany({ where: { date: { startsWith: period } }, select: { userId: true, values: true } }),
       this.prisma.tossCase.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { id: true, caseName: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true },
+        select: { id: true, caseName: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true, hook: true },
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { tossCaseId: true, caseName: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
+        select: { tossCaseId: true, caseName: true, hook: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
       this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
@@ -147,6 +147,32 @@ class DepartmentSummaryService {
         sites: new Set(rowsHit.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size,
       };
     };
+    // 種別(要望): フックで 訪問/オンライン/電気 に分ける。電気=「電気」を含むフック、オンライン=HPZOOM・オンライン、それ以外(空も)は訪問
+    // 並びは [総数, 訪問, オンライン, 電気]
+    const kindOf = (hook: string | null | undefined): 1 | 2 | 3 => {
+      const h = (hook ?? '').normalize('NFKC').toUpperCase();
+      if (h.includes('電気')) return 3;
+      if (h.includes('ZOOM') || h.includes('オンライン')) return 2;
+      return 1;
+    };
+    const byKind = <T,>(items: T[], hookOf: (x: T) => string | null | undefined): number[] => {
+      const r = [items.length, 0, 0, 0];
+      for (const x of items) r[kindOf(hookOf(x))]++;
+      return r;
+    };
+    // 法人・拠点・マッチングを種別ごとに数える(法人=申込名義→申込番号→店舗名、拠点=地点番号。地点番号が無い行は行ごとに1)
+    const etByKind = (rowsIn: Record<string, string>[]) => {
+      const out = { corp: [0, 0, 0, 0], site: [0, 0, 0, 0], match: [0, 0, 0, 0] };
+      const closedRows = rowsIn.filter((v) => ['ET', '成約'].includes(norm(v['進捗'])));
+      for (const k of [0, 1, 2, 3]) {
+        const hit = closedRows.filter((v) => k === 0 || kindOf(v['フック']) === k);
+        out.corp[k] = new Set(hit.map((v) => norm(v['申込名義']) || norm(v['申込番号']) || norm(v['店舗名']))).size;
+        out.site[k] = new Set(hit.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
+        // 当月マッチング数: ET実績の「MCOK日」が入っている地点(MCOK日=マッチングOK日)
+        out.match[k] = new Set(hit.filter((v) => norm(v['MCOK日'])).map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
+      }
+      return out;
+    };
     const rowFor = (u: (typeof users)[number]) => {
       const name = norm(u.name);
       const roles = u.roles.map((r) => r.role.code);
@@ -165,10 +191,27 @@ class DepartmentSummaryService {
       // クローザー数値(要望): 自分の商談案件(アポ実績のCLが本人)を、前確担当と同じ拾い方で数える
       const corpsBy = (f: (id: string | null) => boolean) => new Set(myAppos.filter((a) => f(a.progressStatusId)).map((a) => norm(a.caseName) || a.tossCaseId || a.idempotencyKey || '')).size;
       const closed = isCl ? closedOf(new Set(myAppos.map((a) => norm(a.caseName)).filter(Boolean))) : { corps: 0, sites: 0 };
+      // AP/CLサマリー(要望): AP=トス実績・アポ実績・ET実績のAP列が本人、CL=アポ実績・ET実績のCL列が本人。CLはトスアップしないので null(画面は -)
+      const apposRs = !name ? [] : appointments.filter((a) => (isCl ? norm(st(a.closerStatusId)?.displayName) === name : norm(a.apStaffName) === name));
+      const etMine = !name ? [] : etValues.filter((v) => norm(isCl ? v['CL'] : v['AP']) === name);
+      const preRs = isCl ? apposRs : [...myTosses.filter((t) => isPreOk(t.progressStatusId)), ...formAppos];
+      const done = apposRs.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId));
+      const rs = {
+        toss: isCl ? null : byKind(myTosses, (t) => t.hook),
+        pre: byKind(preRs, (x) => x.hook),
+        resch: byKind(apposRs.filter((a) => isResche(a.progressStatusId)), (a) => a.hook),
+        zen: byKind(apposRs.filter((a) => isZenren(a.progressStatusId)), (a) => a.hook),
+        nt: byKind(apposRs.filter((a) => isNoTransfer(a.progressStatusId)), (a) => a.hook),
+        done: byKind(done, (a) => a.hook),
+        // 残訪問=まだ商談を実施していない訪問案件(アポ確定・商談前。リスケ・前連失注・取次不可・キャンセルは除く)
+        remain: apposRs.filter((a) => isRemaining(a.meetingStatusId) && !isInvalidAppo(a.progressStatusId) && !isResche(a.progressStatusId) && !isZenren(a.progressStatusId) && kindOf(a.hook) === 1).length,
+        ...etByKind(etMine),
+      };
       return {
         userId: u.id,
         name: u.name,
         roles,
+        rs,
         departmentId: u.departmentId,
         workHours: h,
         calls: c,
