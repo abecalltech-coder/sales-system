@@ -161,16 +161,18 @@ class DepartmentSummaryService {
       for (const x of items) r[kindOf(hookOf(x))]++;
       return r;
     };
-    // 法人・拠点・マッチングを種別ごとに数える(法人=申込名義→申込番号→店舗名、拠点=地点番号。地点番号が無い行は行ごとに1)
+    // 法人・拠点・マッチングを種別ごとに数える(法人=申込番号、拠点=申込番号+地点番号。地点番号が無い行は行ごとに1)
     const etByKind = (rowsIn: Record<string, string>[]) => {
       const out = { corp: [0, 0, 0, 0], site: [0, 0, 0, 0], match: [0, 0, 0, 0] };
       const closedRows = rowsIn.filter((v) => ['ET', '成約'].includes(norm(v['進捗'])));
       for (const k of [0, 1, 2, 3]) {
         const hit = closedRows.filter((v) => k === 0 || kindOf(v['フック']) === k);
-        out.corp[k] = new Set(hit.map((v) => norm(v['申込名義']) || norm(v['申込番号']) || norm(v['店舗名']))).size;
-        out.site[k] = new Set(hit.map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
+        // 成約法人数=申込番号ごとに1(要望。申込番号が空の行だけ 申込名義→店舗名 で代用)
+        out.corp[k] = new Set(hit.map((v) => norm(v['申込番号']) || norm(v['申込名義']) || norm(v['店舗名']))).size;
+        // 成約拠点数=同じ申込番号の中で地点番号ごとに1(地点番号が無い行は行ごとに1)
+        out.site[k] = new Set(hit.map((v, i) => `${norm(v['申込番号']) || norm(v['申込名義']) || norm(v['店舗名'])}|${norm(v['地点番号']) || `row:${i}`}`)).size;
         // 当月マッチング数: ET実績の「MCOK日」が入っている地点(MCOK日=マッチングOK日)
-        out.match[k] = new Set(hit.filter((v) => norm(v['MCOK日'])).map((v, i) => norm(v['地点番号']) || `row:${i}`)).size;
+        out.match[k] = new Set(hit.map((v, i) => [v, i] as const).filter(([v]) => norm(v['MCOK日'])).map(([v, i]) => `${norm(v['申込番号']) || norm(v['申込名義']) || norm(v['店舗名'])}|${norm(v['地点番号']) || `row:${i}`}`)).size;
       }
       return out;
     };
