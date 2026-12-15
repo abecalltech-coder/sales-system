@@ -177,6 +177,10 @@ export function SummarySheetsPage() {
   const [clPick, setClPick] = useStoredPick(`roleStats.pick.cl:${me?.id ?? ''}`);
   const clIds = clPick ?? clDefault;
   const clRows: ClRow[] = accounts.filter((a) => clIds.includes(a.userId));
+  // 前確者に出す人の選択(要望: CLと同じ「該当者の選択」。未選択のうちはマスタの前確担当者の全員)
+  const preAll = (data?.preConfirmers ?? []).map((p) => ({ userId: p.id, name: p.name, deptName: p.departmentName ?? '' }));
+  const [prePick, setPrePick] = useStoredPick(`roleStats.pick.pre:${me?.id ?? ''}`);
+  const preIds = prePick ?? preAll.map((a) => a.userId);
 
   return (
     <AppLayout>
@@ -195,7 +199,8 @@ export function SummarySheetsPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* APサマリー・CLサマリーだけを出す(要望: ほかのサマリーは消した) */}
             <SummarySection title="■前確者サマリー">
-              <RoleSummaryTable rows={(data.preConfirmers ?? []).map((p) => ({ userId: p.id, name: p.name, rs: p.rs }))} mode="pre" />
+              <PickButton title="前確者の該当者の選択" accounts={preAll} selected={preIds} onConfirm={setPrePick} />
+              <RoleSummaryTable rows={(data.preConfirmers ?? []).filter((p) => preIds.includes(p.id)).map((p) => ({ userId: p.id, name: p.name, rs: p.rs }))} mode="pre" />
             </SummarySection>
 
             <SummarySection title="■CLサマリー(クローザー)">
