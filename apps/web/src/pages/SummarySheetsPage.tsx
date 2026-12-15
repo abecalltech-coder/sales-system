@@ -427,12 +427,13 @@ const WIDE_COLORS = { flow: '#1c5fa8', lost: '#b3402f', deal: '#2e7d4f' } as con
 function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   const isCl = mode === 'cl';
   const tossLabel = mode === 'pre' ? '前確対応数' : 'トスアップ';
-  const KINDS = ['総数', '訪問', 'オンライン', '電気'];
+  // 電気はトスアップ・前確OKだけの種別なので、クローザー(その列なし)では出さない
+  const KINDS = isCl ? ['総数', '訪問', 'オンライン'] : ['総数', '訪問', 'オンライン', '電気'];
   const [kind, setKind] = useState(0);
   const all = totalStats(rows);
   type Key = 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match';
   // [表示名, キー, 率の分母, 分母の呼び名, 色]
-  const ITEMS: [string, Key, Key | null, string, string][] = [
+  const ALL_ITEMS: [string, Key, Key | null, string, string][] = [
     [tossLabel, 'toss', null, '', WIDE_COLORS.flow],
     ['前確OK', 'pre', 'toss', `${tossLabel}比`, WIDE_COLORS.flow],
     ['リスケ', 'resch', 'pre', '前確OK比', WIDE_COLORS.lost],
@@ -443,6 +444,8 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
     ['成約拠点数', 'site', 'done', '商談実施比', WIDE_COLORS.deal],
     ['当月マッチング数', 'match', 'done', '商談実施比', WIDE_COLORS.deal],
   ];
+  // クローザーはトスアップ・前確OKの列を出さず、リスケ以降だけ(要望。率の分母の前確OKは裏で数える)
+  const ITEMS = isCl ? ALL_ITEMS.filter((it) => it[1] !== 'toss' && it[1] !== 'pre') : ALL_ITEMS;
   // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ。総数には含む)
   const val = (s: RoleStats, k: Key, i: number): number | null => {
     if (k === 'toss') return s.toss ? s.toss[i] : null;
@@ -522,13 +525,14 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
 
 /** スマホ用(要望): 上のボタンで 総数/訪問/オンライン/電気 を切り替え、1種別ぶんだけ並べる。名前を押すとその人のカード(全種別)を下に出す */
 function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
+  const isCl = mode === 'cl';
   const tossLabel = mode === 'pre' ? '前確対応数' : 'トスアップ';
-  const KINDS = ['総数', '訪問', 'オンライン', '電気'];
+  const KINDS = isCl ? ['総数', '訪問', 'オンライン'] : ['総数', '訪問', 'オンライン', '電気'];
   const [kind, setKind] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const all = totalStats(rows);
   // [表示名, キー, 率の分母(null=率なし)]
-  const ITEMS: [string, 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match', 'toss' | 'pre' | 'done' | null][] = [
+  const ALL_ITEMS: [string, 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match', 'toss' | 'pre' | 'done' | null][] = [
     [tossLabel, 'toss', null],
     ['前確OK', 'pre', 'toss'],
     ['リスケ', 'resch', 'pre'],
@@ -539,6 +543,7 @@ function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
     ['成約拠点', 'site', 'done'],
     ['マッチング', 'match', 'done'],
   ];
+  const ITEMS = isCl ? ALL_ITEMS.filter((it) => it[1] !== 'toss' && it[1] !== 'pre') : ALL_ITEMS;
   // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ)
   const val = (s: RoleStats, k: (typeof ITEMS)[number][1], i: number): number | null => {
     if (k === 'toss') return s.toss ? s.toss[i] : null;

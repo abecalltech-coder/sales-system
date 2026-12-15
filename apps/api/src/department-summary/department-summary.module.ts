@@ -215,7 +215,8 @@ class DepartmentSummaryService {
       // AP/CLサマリー(要望): AP=トス実績・アポ実績・ET実績のAP列が本人、CL=アポ実績・ET実績のCL列が本人。CLはトスアップしないので null(画面は -)
       const apposRs = !name ? [] : appointments.filter((a) => (isCl ? norm(st(a.closerStatusId)?.displayName) === name : norm(a.apStaffName) === name));
       const etMine = !name ? [] : etValues.filter((v) => norm(isCl ? v['CL'] : v['AP']) === name);
-      const preRs = isCl ? apposRs : [...myTosses.filter((t) => isPreOk(t.progressStatusId)), ...formAppos];
+      // 前確OK=アポ実績のAP(CLはCL)が本人のアポ詳細(前確者サマリーと同じ計算。要望)
+      const preRs = apposRs;
       const rs = statsFor(isCl ? null : myTosses, preRs, apposRs, etMine);
       return {
         userId: u.id,
