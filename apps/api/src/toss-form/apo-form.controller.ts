@@ -7,8 +7,8 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../auth/types';
 
-/** アポ登録のタブ(ユーザー管理の「役職ごとのタブ表示」で役職ごとに出し入れする) */
-export const APO_FORM_TAB = '/appointments/new';
+/** アポ登録はアポ実績のタブの権限で使える(要望: アポ登録のタブは無くし、アポ実績の権限に紐づけた) */
+export const APO_FORM_TAB = '/appointments';
 
 const isAdmin = (user: AuthenticatedUser) => user.roles.includes('SUPER_ADMIN') || user.roles.includes('ADMIN');
 
@@ -18,7 +18,7 @@ const isAdmin = (user: AuthenticatedUser) => user.roles.includes('SUPER_ADMIN') 
  */
 function assertCanUse(user: AuthenticatedUser) {
   if (isAdmin(user) || !user.visibleTabs || user.visibleTabs.includes(APO_FORM_TAB)) return;
-  throw new ForbiddenException('アポ登録を使う権限がありません(ユーザー管理の役職ごとのタブ表示で設定します)');
+  throw new ForbiddenException('アポ登録を使う権限がありません(アポ実績のタブが使える役職で使えます)');
 }
 
 class UpdateApoMemoDto {

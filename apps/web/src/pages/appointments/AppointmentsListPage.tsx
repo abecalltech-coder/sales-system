@@ -19,7 +19,6 @@ import { usePeriodMonth, formatPeriodMonth } from '../../lib/usePeriodMonth';
 import { BulkImportAppointmentsModal } from './BulkImportAppointmentsModal';
 import { EntryModal } from '../../components/EntryModal';
 import { ApoEntryPanel } from './ApoEntryPage';
-import { isNavTabAllowed } from '../../lib/navTabs';
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 const inlineInputStyle = { border: 'none', background: 'transparent', font: 'inherit', color: 'inherit', width: '100%', padding: 0 } as const;
@@ -499,12 +498,10 @@ export function AppointmentsListPage() {
             <button onClick={() => setBulkImportOpen(true)} style={{ fontSize: 13 }}>
               一括投入
             </button>
-            {/* アポ登録をシートの中で開く(要望)。使える役職はタブ表示の「アポ登録」で制御 */}
-            {isNavTabAllowed('/appointments/new', me?.visibleTabs) && (
-              <button className="btn-primary" onClick={() => setApoEntryOpen(true)}>
-                ＋ 新規案件
-              </button>
-            )}
+            {/* アポ登録をシートの中で開く(要望)。権限はアポ実績のタブと同じ */}
+            <button className="btn-primary" onClick={() => setApoEntryOpen(true)}>
+              ＋ 新規案件
+            </button>
           </div>
         </div>
 

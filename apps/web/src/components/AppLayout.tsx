@@ -31,8 +31,6 @@ const NAV_GENRES: NavGenre[] = [
     icon: 'flag',
     items: [
       { to: '/talk-scripts', label: 'トークスクリプト', icon: 'script' },
-      { to: '/toss/new', label: 'トス登録', icon: 'edit' },
-      { to: '/appointments/new', label: 'アポ登録', icon: 'edit' },
       { to: '/toss-cases', label: 'トス実績', icon: 'inbox' },
       { to: '/appointments', label: 'アポ実績', icon: 'calendarCheck' },
       { to: '/contracts', label: 'ET実績', icon: 'document' },
@@ -129,8 +127,6 @@ function PhoneTabLink({ item }: { item: NavItem }) {
   return (
     <NavLink
       to={item.to}
-      // アポ登録(/appointments/new)を開いているときにアポ実績管理まで選択中にしない
-      end={item.to === '/appointments'}
       style={({ isActive }) => ({
         position: 'relative',
         flex: '0 0 auto',
@@ -352,8 +348,6 @@ function renderNavItem(item: NavItem, collapsed: boolean, compact = false) {
     <NavLink
       key={item.to}
       to={item.to}
-      // アポ登録(/appointments/new)を開いているときにアポ実績管理まで選択中にしない
-      end={item.to === '/appointments'}
       title={collapsed ? item.label : undefined}
       style={({ isActive }) => ({
         position: 'relative',

@@ -10,8 +10,6 @@ export interface NavTabDef {
 
 export const ALL_NAV_TABS: NavTabDef[] = [
   { key: '/talk-scripts', label: 'トークスクリプト', group: '営業' },
-  { key: '/toss/new', label: 'トス登録', group: '営業' },
-  { key: '/appointments/new', label: 'アポ登録', group: '営業' },
   { key: '/toss-cases', label: 'トス実績', group: '営業' },
   { key: '/appointments', label: 'アポ実績', group: '営業' },
   { key: '/contracts', label: 'ET実績', group: '営業' },

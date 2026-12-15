@@ -1,8 +1,6 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { TossCasesListPage } from './pages/toss-cases/TossCasesListPage';
-import { TossEntryPage } from './pages/toss-cases/TossEntryPage';
-import { ApoEntryPage } from './pages/appointments/ApoEntryPage';
 import { AppointmentsListPage } from './pages/appointments/AppointmentsListPage';
 import { CLCalendarPage } from './pages/CLCalendarPage';
 import { ContractsListPage } from './pages/contracts/ContractsListPage';
@@ -46,8 +44,9 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/toss/new" element={protect(<TossEntryPage />)} />
-        <Route path="/appointments/new" element={protect(<ApoEntryPage />)} />
+        {/* トス登録・アポ登録はトス実績・アポ実績のシートの中に移した(古いURLはシートへ) */}
+        <Route path="/toss/new" element={<Navigate to="/toss-cases" replace />} />
+        <Route path="/appointments/new" element={<Navigate to="/appointments" replace />} />
         <Route path="/toss-cases" element={protect(<TossCasesListPage />)} />
         <Route path="/appointments" element={protect(<AppointmentsListPage />)} />
         <Route path="/cl-calendar" element={protect(<CLCalendarPage />)} />

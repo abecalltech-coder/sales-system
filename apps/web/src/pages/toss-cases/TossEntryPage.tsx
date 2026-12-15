@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { AppLayout } from '../../components/AppLayout';
 import { useTossFormFields, useMe, TossFormField } from '../../hooks/useApi';
 import { api, ApiError } from '../../lib/api';
-import { isNavTabAllowed } from '../../lib/navTabs';
-import { PresenceBar } from '../../components/PresenceBar';
-import { usePresence } from '../../lib/usePresence';
 
 type AnswerValue = string | string[];
 
@@ -80,32 +75,6 @@ export function TossEntryForm({ onSubmitted }: { onSubmitted?: () => void }) {
         </div>
       )}
     </>
-  );
-}
-
-/** アポインター用のトス登録ページ(タブ「トス登録」) */
-export function TossEntryPage() {
-  const { data: me } = useMe();
-  const presence = usePresence('TOSS_NEW', me?.id);
-  const navigate = useNavigate();
-
-  return (
-    <AppLayout>
-      <div className="page" style={{ maxWidth: 640 }}>
-        <div className="page-header">
-          <h1 className="page-title">トス登録</h1>
-          {/* トス実績管理のタブが無い役職には一覧への入口を出さない */}
-          {isNavTabAllowed('/toss-cases', me?.visibleTabs) && (
-            <button onClick={() => navigate('/toss-cases')} style={{ fontSize: 12 }}>
-              トス実績一覧へ →
-            </button>
-          )}
-        </div>
-
-        <PresenceBar viewers={presence.viewers} />
-        <TossEntryForm onSubmitted={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
-      </div>
-    </AppLayout>
   );
 }
 

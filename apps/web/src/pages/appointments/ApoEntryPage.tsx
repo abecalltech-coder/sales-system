@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { AppLayout } from '../../components/AppLayout';
 import { useTossFormFields, useMe } from '../../hooks/useApi';
 import { api, ApiError } from '../../lib/api';
 import { logCopy } from '../../lib/copyLog';
@@ -216,26 +214,6 @@ export function ApoEntryPanel() {
         />
       )}
     </>
-  );
-}
-
-/** アポ登録ページ(タブ「アポ登録」) */
-export function ApoEntryPage() {
-  const isPhone = useIsPhone();
-  const navigate = useNavigate();
-  return (
-    <AppLayout>
-      {/* スマホは左右に余白を取り、枠が画面からはみ出さないようにする(要望) */}
-      <div className="page" style={{ maxWidth: 760, ...(isPhone ? { padding: '16px 16px 24px' } : {}) }}>
-        <div className="page-header">
-          <h1 className="page-title">アポ登録</h1>
-          <button onClick={() => navigate('/appointments')} style={{ fontSize: 12 }}>
-            アポ実績一覧へ →
-          </button>
-        </div>
-        <ApoEntryPanel />
-      </div>
-    </AppLayout>
   );
 }
 

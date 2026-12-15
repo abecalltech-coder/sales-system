@@ -34,9 +34,9 @@
   - トス進捗を「前確OK」にすると自動生成。本文はマスタ管理「アポ詳細FMT」(system-settings `tossAppointmentMemoTemplate`=HPZOOM/オンライン用、`...Visit`=訪問用)から作る。差し込み項目は `{{店舗名}}` のような日本語名(API `TEMPLATE_FIELD_ALIASES` と web `MastersAdminPage` の `TEMPLATE_FIELDS` を揃える)。
   - フック = 商談形式(マスタ `MEETING_FORMAT`)。HPZOOM ならオンライン扱い、Google 連携済みなら Meet URL を自動発行。
   - CLカレンダーの題名は「部署 CL名字 都道府県頭文字 【フック】店舗名」を自動組み立て(api `toss-appointment-automation.util.ts` と web `lib/calendarTitle.ts` の規則を揃える)。提案場所が自宅なら【の前に★。
-- **アポ登録**(`/appointments/new`): トスを通さずアポ詳細を単品作成。項目は `TossFormField`(`form='APPOINTMENT'`)、管理画面「アポフォーム設定」。使える役職はユーザー管理の「役職ごとのタブ表示」で制御(サーバーも visibleTabs で判定)。作成分は `idempotencyKey` が `apo-form:` で始まり、部署別サマリーの前確OKにも数える。
+- **アポ登録**(`/appointments/new`): トスを通さずアポ詳細を単品作成。項目は `TossFormField`(`form='APPOINTMENT'`)、管理画面「アポフォーム設定」。**アポ実績のシート右上「＋ 新規案件」から窓で開く(タブ「アポ登録」は廃止、`/appointments/new` はアポ実績へ移動)。使える役職はアポ実績のタブと同じ(サーバーも visibleTabs の `/appointments` で判定)**。作成分は `idempotencyKey` が `apo-form:` で始まり、部署別サマリーの前確OKにも数える。
 - アポ登録の入力欄は、単位のある項目の右に単位を出す(`TossEntryPage.tsx` の `FIELD_UNITS`: 徒歩分数=分/担当者の年齢=歳/料金=円/地点数(従量・動力)=地点)。新しく単位付きの項目を足すときはここにも足す。
-- **トス登録**(`/toss/new`): 同じ `TossFormField`(`form='TOSS'`)、管理画面「トスフォーム設定」。**トス実績・アポ実績のシートの右上「＋ 新規案件」は、このトス登録/アポ登録のフォームを窓で開く**(`components/EntryModal.tsx`、フォーム本体は `TossEntryForm`・`ApoEntryPanel`。アポ実績のボタンは「アポ登録」タブを使える役職だけに出す)。タブ「トス登録」「アポ登録」のページ自体も残してある。
+- **トス登録**(`/toss/new`): 同じ `TossFormField`(`form='TOSS'`)、管理画面「トスフォーム設定」。**トス実績・アポ実績のシートの右上「＋ 新規案件」は、このトス登録/アポ登録のフォームを窓で開く**(`components/EntryModal.tsx`、フォーム本体は `TossEntryForm`・`ApoEntryPanel`)。タブ「トス登録」「アポ登録」は廃止(旧URLはそれぞれトス実績・アポ実績へ移動)。
 - **マスタ**: `StatusMaster`(category + internalCode)が全プルダウンの選択肢。部署 `DEPARTMENT_BRANCH`、前確 `TOSS_PRE_CONFIRM`、CL `APPOINTMENT_CLOSER` など。共通 ON/OFF があり、OFF だとアポ側は `<カテゴリ>@APPOINTMENT` を使う。
 - **組織**: 会社 CH partners > 部署(CH東 / CH西 / CT東 / モバイル / クオリティ / バックヤード の順)> チーム。部署は「組織管理」(`Department`)が唯一の正で、マスタの部署 `DEPARTMENT_BRANCH`(トス/アポ詳細の部署・カレンダー題名・色・月次サマリー)は `Department.branchStatusId` で紐づけ `OrganizationsService.syncBranch` が名前・並び・有効を同期する。マスタ管理側は色だけ編集可。
 - **稼働ルール**(`/work-rules`): グループ別のルール一覧(`WorkRuleGroup`/`WorkRule`、`apps/api/src/work-rules/`)。閲覧は全員(管理者以外もナビの「管理」/スマホの「設定」に出す)、編集は `Role.canEditWorkRules`(ユーザー管理の役職ごとの設定)、管理者は常に可。
