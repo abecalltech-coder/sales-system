@@ -84,10 +84,10 @@ const ELECTRIC_COMMON: FieldDef[] = [
   { key: 'campaign', label: 'キャンペーン', kind: 'select', options: CAMPAIGNS, noCopyLine: true },
 ];
 
+// 供給管理費/相対は従量だけ(動力は無し)。申し込みプランのすぐ下に出す(要望。選択肢はクローズ報告の獲得プランに合わせる。全体コピーには出さない)
+const FEE_FIELD: FieldDef = { key: 'mgmtFee', label: '供給管理費/相対', kind: 'feeSelect', layout: 'solo', noCopyLine: true };
 export const JURYO_FIELDS: FieldDef[] = [
-  ...ELECTRIC_COMMON,
-  // 供給管理費/相対は従量だけ(動力は無し)。選択肢はクローズ報告の獲得プランに合わせる(要望。全体コピーには出さない)
-  { key: 'mgmtFee', label: '供給管理費/相対', kind: 'feeSelect', layout: 'solo', noCopyLine: true },
+  ...ELECTRIC_COMMON.flatMap((f) => (f.key === 'plan' ? [f, FEE_FIELD] : [f])),
   { key: 'paperBill', label: '紙明細', kind: 'select', options: ['なし', 'あり'] },
   { key: 'billMonth', label: '明細月', format: 'month', placeholder: '例: 2026/09' },
   { key: 'charge', label: '料金', kind: 'yen' },
