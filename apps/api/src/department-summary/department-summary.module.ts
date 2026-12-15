@@ -125,13 +125,14 @@ class DepartmentSummaryService {
     const isEt = (id: string | null) => matches(st(id), ['PROG_ET'], ['ET']);
     const isResche = (id: string | null) => matches(st(id), ['PROG_RESCHEDULE'], ['リスケ']);
     const isZenren = (id: string | null) => matches(st(id), ['PROG_LOST_ZENREN'], ['前連失注']);
+    // 商談実施は進捗で判定する(要望: 商談ステータスは更新していないので全員0になっていた)。
+    // ET・成約・保留A/B・失注系(月内失注含む)・期限超過=商談した。リスケ・前連失注・取次不可・キャンセル・AP戻し・新規訪問・来月アポ・HP有料アポは数えない
     const isMeetingDone = (id: string | null) =>
-      matches(
-        st(id),
-        ['APO_MEETING_DONE', 'APO_RESCHEDULE', 'APO_REVISIT', 'APO_CONTRACTED', 'APO_ON_HOLD', 'APO_LOST'],
-        ['商談完了', '再商談', '再訪問', '成約', '保留', '失注'],
-      );
-    const isRemaining = (id: string | null) => matches(st(id), ['APO_CONFIRMED', 'APO_BEFORE_MEETING'], ['アポ確定', '商談前']);
+      matches(st(id), ['PROG_ET', 'PROG_CONTRACTED', 'PROG_HOLD_A', 'PROG_HOLD_B'], ['ET', '成約', '保留A', '保留B']) ||
+      isLost(id) ||
+      !!st(id)?.displayName.includes('期限超過');
+    // 残訪問=まだ商談していない案件(進捗が新規訪問か未設定)
+    const isRemaining = (id: string | null) => !id || matches(st(id), ['PROG_NEW_VISIT'], ['新規訪問', '新規']);
 
     const appoByToss = new Map(appointments.filter((a) => a.tossCaseId).map((a) => [a.tossCaseId!, a]));
     const budgetOf = new Map(budgets.map((b) => [b.userId, (b.values ?? {}) as Record<string, string>]));
@@ -186,9 +187,9 @@ class DepartmentSummaryService {
       resch: byKind(apposList.filter((a) => isResche(a.progressStatusId)), (a) => a.hook),
       zen: byKind(apposList.filter((a) => isZenren(a.progressStatusId)), (a) => a.hook),
       nt: byKind(apposList.filter((a) => isNoTransfer(a.progressStatusId)), (a) => a.hook),
-      done: byKind(apposList.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)), (a) => a.hook),
-      // 残訪問=まだ商談を実施していない訪問案件(アポ確定・商談前。リスケ・前連失注・取次不可・キャンセルは除く)
-      remain: apposList.filter((a) => isRemaining(a.meetingStatusId) && !isInvalidAppo(a.progressStatusId) && !isResche(a.progressStatusId) && !isZenren(a.progressStatusId) && kindOf(a.hook) === 1).length,
+      done: byKind(apposList.filter((a) => isMeetingDone(a.progressStatusId) && !isNoTransfer(a.progressStatusId)), (a) => a.hook),
+      // 残訪問=まだ商談を実施していない訪問案件(進捗が新規訪問か未設定。リスケ・前連失注・取次不可・キャンセルは除く)
+      remain: apposList.filter((a) => isRemaining(a.progressStatusId) && !isInvalidAppo(a.progressStatusId) && !isResche(a.progressStatusId) && !isZenren(a.progressStatusId) && kindOf(a.hook) === 1).length,
       ...etByKind(etList),
     });
     const rowFor = (u: (typeof users)[number]) => {
@@ -225,14 +226,14 @@ class DepartmentSummaryService {
         tossCount: myTosses.length,
         preOk: preOk.length + formAppos.length,
         validPreOk: validPreOk.length + formAppos.filter((a) => !isInvalidAppo(a.progressStatusId)).length,
-        meetingDone: myAppos.filter((a) => isMeetingDone(a.meetingStatusId)).length,
+        meetingDone: myAppos.filter((a) => isMeetingDone(a.progressStatusId)).length,
         et: myAppos.filter((a) => isEt(a.progressStatusId)).length,
         reschedule: myAppos.filter((a) => isResche(a.progressStatusId)).length,
         zenrenLost: myAppos.filter((a) => isZenren(a.progressStatusId)).length,
-        remainingVisit: myAppos.filter((a) => isRemaining(a.meetingStatusId)).length,
+        remainingVisit: myAppos.filter((a) => isRemaining(a.progressStatusId)).length,
         points: myAppos.reduce((a, x) => a + (x.anshinBizPoints ?? 0), 0),
         // 有効商談数=取次不可を除く、商談を実施できた数
-        validMeetings: myAppos.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)).length,
+        validMeetings: myAppos.filter((a) => isMeetingDone(a.progressStatusId) && !isNoTransfer(a.progressStatusId)).length,
         closedCorps: closed.corps,
         closedSites: closed.sites,
         holdA: isCl ? corpsBy(isHoldA) : 0,
@@ -274,7 +275,7 @@ class DepartmentSummaryService {
           zenrenLost: appos.filter((a) => isZenren(a.progressStatusId)).length,
           // 対象外=取次不可。アポイント=取次不可を除いた、商談を実施できた数(要望)
           noTransfer: appos.filter((a) => isNoTransfer(a.progressStatusId)).length,
-          appointment: appos.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)).length,
+          appointment: appos.filter((a) => isMeetingDone(a.progressStatusId) && !isNoTransfer(a.progressStatusId)).length,
           holdA: corps(isHoldA),
           holdB: corps(isHoldB),
           closedCorps: closed.corps,

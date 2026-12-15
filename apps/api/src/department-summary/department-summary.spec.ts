@@ -102,12 +102,12 @@ describe('部署別サマリー', () => {
       et: 1,
       reschedule: 0,
       zenrenLost: 0,
-      remainingVisit: 1,
+      remainingVisit: 0, // 残訪問=進捗が新規訪問か未設定(t1はET、t2はキャンセル)
       points: 3,
       budget: { tossUp: '30' },
     });
     // CL: アポは「CL」欄が本人の案件(3件)
-    expect(cl).toMatchObject({ tossCount: 0, preOk: 0, meetingDone: 1, et: 1, zenrenLost: 1, remainingVisit: 2, points: 5 });
+    expect(cl).toMatchObject({ tossCount: 0, preOk: 0, meetingDone: 1, et: 1, zenrenLost: 1, remainingVisit: 0, points: 5 });
     // CLのクローザー数値: 自分の商談案件(店舗A)のET実績=1法人・2地点、有効商談数=取次不可を除く商談実施=1
     // AP/CLサマリー: CLはトスアップ無し(null)、種別は [総数,訪問,オンライン,電気]
     const clRs = (cl as unknown as { rs: { toss: unknown; pre: unknown[] } }).rs;
@@ -132,7 +132,7 @@ describe('部署別サマリー', () => {
       tossCount: 4,
       preOk: 3,
       noTransfer: 1, // m3
-      appointment: 2, // m1(ET)・m2(保留A)。m3は取次不可なので除く、m4は商談前
+      appointment: 3, // 進捗で判定: m1(ET)・m2(保留A)・m4(保留B)。m3は取次不可なので除く
       holdA: 1,
       holdB: 1,
       closedCorps: 2, // 株式会社A(2地点)・株式会社B。Cは別店舗、失注は数えない
