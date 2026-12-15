@@ -257,16 +257,36 @@ class DepartmentSummaryService {
       const sp = simpleOf(a.simplePreConfirm);
       if (k && sp) simpleByStore.set(k, sp);
     }
-    // 前確者の担当アポ詳細(要望: 前確OK数はアポ実績から拾う=トス実績で前確OKになった案件だけがアポ実績に入るため)。
-    // 簡易前確に名前があるアポ詳細は、簡易前確の人だけに数える(前確の人には数えない)
-    const ownedAppos = (x: { id: string; displayName: string }) =>
-      appointments.filter((a) => (simpleOf(a.simplePreConfirm) ? simpleOf(a.simplePreConfirm) === norm(x.displayName) : a.preConfirmStatusId === x.id));
+    // 前確者の担当(要望: 前確OK数はアポ実績から拾う。前確OKが前確対応数を上回ることは無いはず)。
+    // ・マスタに同じ名前が2つあっても1人にまとめる(名前で数える。以前は同名の行ごとに二重に数えていた)
+    // ・簡易前確に名前があるアポ詳細は、簡易前確の人だけに数える
+    // ・前確対応数は、アポ詳細に進んだトスはそのアポ詳細の担当、進まなかったトスはトス実績の前確。トスの無いアポ詳細(アポ登録など)も本人の対応に数える
+    const preNameOfId = new Map(statuses.filter((x) => x.category === 'TOSS_PRE_CONFIRM').map((x) => [x.id, norm(x.displayName)]));
+    const ownerOfAppo = (a: (typeof appointments)[number]) => simpleOf(a.simplePreConfirm) || preNameOfId.get(a.preConfirmStatusId ?? '') || '';
+    const tossIds = new Set(tosses.map((t) => t.id));
+    const handled = [
+      ...tosses.map((t) => {
+        const ap = appoByToss.get(t.id);
+        return { owner: ap ? ownerOfAppo(ap) : preNameOfId.get(t.preConfirmStatusId ?? '') || '', hook: t.hook, t };
+      }),
+      ...appointments.filter((a) => !a.tossCaseId || !tossIds.has(a.tossCaseId)).map((a) => ({ owner: ownerOfAppo(a), hook: a.hook, t: null })),
+    ];
+    const seenName = new Set<string>();
     const preConfirmers = statuses
       .filter((x) => x.category === 'TOSS_PRE_CONFIRM' && x.active)
       .sort((a, b) => a.order - b.order)
+      .filter((x) => {
+        const k = norm(x.displayName);
+        if (seenName.has(k)) return false;
+        seenName.add(k);
+        return true;
+      })
       .map((x) => {
-        const mine = tosses.filter((t) => t.preConfirmStatusId === x.id);
-        const user = users.find((u) => norm(u.name) === norm(x.displayName));
+        const key = norm(x.displayName);
+        const mineH = handled.filter((h) => h.owner === key);
+        const mine = mineH.flatMap((h) => (h.t ? [h.t] : []));
+        const owned = appointments.filter((a) => ownerOfAppo(a) === key);
+        const user = users.find((u) => norm(u.name) === key);
         const withAppo = mine.map((t) => ({ t, a: appoByToss.get(t.id) })).filter((x): x is { t: (typeof mine)[number]; a: NonNullable<typeof x.a> } => !!x.a);
         const appos = withAppo.map((x) => x.a);
         // 法人数=同じ店舗名は1法人(保留A/B)
@@ -287,13 +307,13 @@ class DepartmentSummaryService {
           holdB: corps(isHoldB),
           closedCorps: closed.corps,
           closedSites: closed.sites,
-          // 前確者サマリー(要望): トス実績・アポ実績・ET実績の「前確」列が本人の案件。前確対応数=トス実績の前確が本人のトス
+          // 前確者サマリー(要望): 前確対応数=担当のトス+トスの無い担当アポ詳細、前確OK以降=担当のアポ詳細
           rs: statsFor(
-            mine,
-            ownedAppos(x),
-            ownedAppos(x),
+            mineH,
+            owned,
+            owned,
             // ET実績は、同じ店舗名のアポ詳細に簡易前確があればその人、無ければET実績の前確列の人
-            etValues.filter((v) => (simpleByStore.get(norm(v['店舗名'])) ?? norm(v['前確'])) === norm(x.displayName)),
+            etValues.filter((v) => (simpleByStore.get(norm(v['店舗名'])) ?? norm(v['前確'])) === key),
           ),
         };
       });
