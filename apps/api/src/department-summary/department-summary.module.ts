@@ -257,6 +257,10 @@ class DepartmentSummaryService {
       const sp = simpleOf(a.simplePreConfirm);
       if (k && sp) simpleByStore.set(k, sp);
     }
+    // 前確者の担当アポ詳細(要望: 前確OK数はアポ実績から拾う=トス実績で前確OKになった案件だけがアポ実績に入るため)。
+    // 簡易前確に名前があるアポ詳細は、簡易前確の人だけに数える(前確の人には数えない)
+    const ownedAppos = (x: { id: string; displayName: string }) =>
+      appointments.filter((a) => (simpleOf(a.simplePreConfirm) ? simpleOf(a.simplePreConfirm) === norm(x.displayName) : a.preConfirmStatusId === x.id));
     const preConfirmers = statuses
       .filter((x) => x.category === 'TOSS_PRE_CONFIRM' && x.active)
       .sort((a, b) => a.order - b.order)
@@ -286,9 +290,8 @@ class DepartmentSummaryService {
           // 前確者サマリー(要望): トス実績・アポ実績・ET実績の「前確」列が本人の案件。前確対応数=トス実績の前確が本人のトス
           rs: statsFor(
             mine,
-            mine.filter((t) => isPreOk(t.progressStatusId)),
-            // 簡易前確に名前があるアポ詳細は、簡易前確の人だけに数える(前確の人には数えない)(要望)
-            appointments.filter((a) => (simpleOf(a.simplePreConfirm) ? simpleOf(a.simplePreConfirm) === norm(x.displayName) : a.preConfirmStatusId === x.id)),
+            ownedAppos(x),
+            ownedAppos(x),
             // ET実績は、同じ店舗名のアポ詳細に簡易前確があればその人、無ければET実績の前確列の人
             etValues.filter((v) => (simpleByStore.get(norm(v['店舗名'])) ?? norm(v['前確'])) === norm(x.displayName)),
           ),

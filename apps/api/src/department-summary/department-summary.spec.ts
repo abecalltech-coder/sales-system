@@ -56,10 +56,10 @@ function prismaMock() {
         { tossCaseId: 't1', caseName: '店舗A', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: 3 },
         { tossCaseId: 't2', apStaffName: '山田太郎', closerStatusId: 'cl-sato', progressStatusId: 'ap-cancel', meetingStatusId: 'ms-before', anshinBizPoints: null },
         { tossCaseId: null, apStaffName: '別の人', closerStatusId: 'cl-sato', progressStatusId: 'ap-zenren', meetingStatusId: 'ms-before', anshinBizPoints: 2 },
-        { tossCaseId: 'm1', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: null },
-        { tossCaseId: 'm2', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holda', meetingStatusId: 'ms-done', anshinBizPoints: null },
-        { tossCaseId: 'm3', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-notrans', meetingStatusId: 'ms-done', anshinBizPoints: null },
-        { tossCaseId: 'm4', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holdb', meetingStatusId: 'ms-before', anshinBizPoints: null },
+        { tossCaseId: 'm1', preConfirmStatusId: 'pc-maeda', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-et', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm2', preConfirmStatusId: 'pc-maeda', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holda', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm3', preConfirmStatusId: 'pc-maeda', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-notrans', meetingStatusId: 'ms-done', anshinBizPoints: null },
+        { tossCaseId: 'm4', preConfirmStatusId: 'pc-maeda', apStaffName: '別の人', closerStatusId: null, progressStatusId: 'ap-holdb', meetingStatusId: 'ms-before', anshinBizPoints: null },
       ]),
     },
     summaryBudget: { findMany: jest.fn().mockResolvedValue([{ userId: 'u-ap', values: { tossUp: '30' } }]) },
@@ -138,10 +138,10 @@ describe('部署別サマリー', () => {
       closedCorps: 2, // 株式会社A(2地点)・株式会社B。Cは別店舗、失注は数えない
       closedSites: 3,
     });
-    // 前確者サマリー: 前確対応数(トス)=4、前確OK=3。種別は [総数,訪問,オンライン,電気]
+    // 前確者サマリー: 前確対応数(トス)=4、前確OK=アポ実績の前確が本人の4件(要望: アポ実績から拾う)。種別は [総数,訪問,オンライン,電気]
     const rs = maeda!.rs as { toss: number[]; pre: number[] };
     expect(rs.toss[0]).toBe(4);
-    expect(rs.pre[0]).toBe(3);
+    expect(rs.pre[0]).toBe(4);
     expect(rs.toss.slice(1).reduce((a, b) => a + b, 0)).toBe(4);
   });
 });
