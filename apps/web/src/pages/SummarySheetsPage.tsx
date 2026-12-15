@@ -9,8 +9,7 @@ import { useMe } from '../hooks/useApi';
 
 /**
  * 役割別数値(旧「サマリー」。要望: 名称変更)。
- * 1画面に上から 前確数値関連 → クローザー数値関連 → 部署ごとのアポインター数値関連 を並べる。
- * 算出方法が決まっていない列は空欄(指示があり次第埋める)。集計の定義は API department-summary.module.ts を参照。
+ * 1画面に CLサマリー → 部署ごとの APサマリー だけを並べる(要望: 前確・旧アポインター・旧クローザーの表は消した)。集計の定義は API department-summary.module.ts を参照。
  */
 
 /** AP/CLサマリー用の数(並びは [総数, 訪問, オンライン, 電気]。toss が null=トスアップしない(CL)) */
@@ -150,6 +149,8 @@ function totalRow(rows: Row[]): Row {
 }
 
 /** AP として部署別サマリーに載せる役職 */
+type ClRow = Row & { deptName: string };
+
 const AP_ROLES = ['AP', 'AP_LEADER'];
 
 export function SummarySheetsPage() {
@@ -159,7 +160,6 @@ export function SummarySheetsPage() {
     queryFn: () => api.get<SummaryResponse>(`/department-summary?period=${period}`),
   });
   const [toast, setToast] = useState<string | null>(null);
-  const metrics = metricsFor();
 
   // 部署ごとのサマリーは各部署のAPだけ(要望)
   // APがまだいない部署も枠を出す(要望: CHのAPサマリーが無い)
@@ -171,36 +171,11 @@ export function SummarySheetsPage() {
   // 登録しているアカウント全員(該当者の選択に出す)
   const accounts = (data?.departments ?? []).flatMap((d) => d.rows.map((r) => ({ ...r, deptName: d.name })));
   const normName = (s: string) => s.normalize('NFKC').replace(/\s+/g, '');
-  // 前確・クローザーに出すアカウントの選択(要望: 変更するまではその表示のまま。見る人ごとにこの端末へ保存)。未選択のうちは 前確=マスタの前確担当者と同名のアカウント / クローザー=役職CL
-  const preDefault = accounts.filter((a) => (data?.preConfirmers ?? []).some((p) => normName(p.name) === normName(a.name))).map((a) => a.userId);
+  // クローザーに出すアカウントの選択(要望: 変更するまではその表示のまま。見る人ごとにこの端末へ保存)。未選択のうちは役職CL
   const clDefault = accounts.filter((a) => a.roles.includes('CL')).map((a) => a.userId);
-  const [prePick, setPrePick] = useStoredPick(`roleStats.pick.pre:${me?.id ?? ''}`);
   const [clPick, setClPick] = useStoredPick(`roleStats.pick.cl:${me?.id ?? ''}`);
-  const preIds = prePick ?? preDefault;
   const clIds = clPick ?? clDefault;
-  const preRows: PreRow[] = accounts
-    .filter((a) => preIds.includes(a.userId))
-    .map((a) => {
-      const p = (data?.preConfirmers ?? []).find((x) => normName(x.name) === normName(a.name));
-      return { id: a.userId, name: a.name, departmentName: a.deptName === '所属なし' ? '' : a.deptName, tossCount: p?.tossCount ?? 0, preOk: p?.preOk ?? 0, reschedule: p?.reschedule ?? 0, zenrenLost: p?.zenrenLost ?? 0, noTransfer: p?.noTransfer ?? 0, appointment: p?.appointment ?? 0, holdA: p?.holdA ?? 0, holdB: p?.holdB ?? 0, closedCorps: p?.closedCorps ?? 0, closedSites: p?.closedSites ?? 0 };
-    });
   const clRows: ClRow[] = accounts.filter((a) => clIds.includes(a.userId));
-
-  const copyDepartment = async (dept: { name: string; rows: Row[] }) => {
-    const header = ['氏名', '役職', '部署', ...metrics.map((m) => m.label)];
-    const lines = [...dept.rows, totalRow(dept.rows)].map((r) =>
-      [r.name, roleLabel(r.roles), r.userId === 'total' ? '' : dept.name, ...metrics.map((m) => m.value(r))].join('\t'),
-    );
-    const text = [header.join('\t'), ...lines].join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      logCopy('役割別数値(表のコピー)', text, { target: `${period} ${dept.name}`, cells: lines.length });
-      setToast('表をコピーしました(スプレッドシートに貼り付けできます)');
-    } catch {
-      setToast('コピーできませんでした');
-    }
-    window.setTimeout(() => setToast(null), 2000);
-  };
 
   return (
     <AppLayout>
@@ -217,12 +192,7 @@ export function SummarySheetsPage() {
 
         {data && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {/* 上から 前確 → CL → 部署ごとのAP(要望)。算出方法が未定の列は空欄 */}
-            <SummarySection title="■前確数値関連">
-              <PickButton title="前確の該当者の選択" accounts={accounts} selected={preIds} onConfirm={setPrePick} />
-              <PreConfirmTable rows={preRows} />
-            </SummarySection>
-
+            {/* APサマリー・CLサマリーだけを出す(要望: ほかのサマリーは消した) */}
             <SummarySection title="■CLサマリー(クローザー)">
               <PickButton title="クローザーの該当者の選択" accounts={accounts} selected={clIds} onConfirm={setClPick} />
               <RoleSummaryTable rows={clRows} isCl />
@@ -313,190 +283,6 @@ function FlatTable<T>({ cols, rows, total, totalLabel, empty }: { cols: Col<T>[]
 }
 
 const pct = (a: number, b: number) => (b ? `${fixed((a / b) * 100, 1)}%` : '');
-
-type PreRow = SummaryResponse['preConfirmers'][number];
-
-/**
- * 前確数値関連(要望)。前確OKに対しての法人成約率が高い順に並べ、ランクを付ける(同率は同じ順位。率が出ない人は下)。
- * - 対象外数=取次不可 / アポイント=取次不可を除く、商談を実施できた数 / 成約法人数=ET実績の進捗が「ET」「成約」(重説OK+ET)の法人数
- * - 前確OKに対しての法人成約率=成約法人数÷前確OK / 成約拠点数=地点番号ごと / 複数拠点比率=成約拠点数÷成約法人数
- * - 保留A・B法人数=アポ実績の進捗が保留A・保留Bの法人数(店舗名ごとに1)
- */
-function PreConfirmTable({ rows }: { rows: PreRow[] }) {
-  const sum = (f: (r: PreRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const total: PreRow = {
-    id: 'all', name: 'ALL', departmentName: '',
-    tossCount: sum((r) => r.tossCount), preOk: sum((r) => r.preOk), reschedule: sum((r) => r.reschedule), zenrenLost: sum((r) => r.zenrenLost),
-    noTransfer: sum((r) => r.noTransfer), appointment: sum((r) => r.appointment), holdA: sum((r) => r.holdA), holdB: sum((r) => r.holdB),
-    closedCorps: sum((r) => r.closedCorps), closedSites: sum((r) => r.closedSites),
-  };
-  const blank = () => '';
-  const rate = (r: PreRow) => (r.preOk ? r.closedCorps / r.preOk : -1);
-  const sorted = [...rows].sort((a, b) => rate(b) - rate(a) || b.preOk - a.preOk || a.name.localeCompare(b.name, 'ja'));
-  const rankOf = new Map<string, number>();
-  sorted.forEach((r, i) => {
-    if (rate(r) < 0) return;
-    const prev = sorted[i - 1];
-    rankOf.set(r.id, prev && rate(prev) === rate(r) ? rankOf.get(prev.id)! : i + 1);
-  });
-  const cols: Col<PreRow>[] = [
-    { label: 'ランク', get: (r) => (r.id === 'all' ? '' : String(rankOf.get(r.id) ?? '')) },
-    { label: '前確担当', get: (r) => r.name },
-    { label: '部署', get: (r) => r.departmentName },
-    { label: '前確対応数', get: (r) => String(r.tossCount) },
-    { label: '前確OK', get: (r) => String(r.preOk) },
-    { label: '対象外数', get: (r) => String(r.noTransfer) },
-    { label: 'アポイント', get: (r) => String(r.appointment) },
-    { label: '前確通過率', get: (r) => pct(r.preOk, r.tossCount) },
-    { label: 'リスケ', get: (r) => String(r.reschedule) },
-    { label: '前連失注', get: (r) => String(r.zenrenLost) },
-    { label: 'リスケ・前失合計', get: (r) => String(r.reschedule + r.zenrenLost) },
-    // リスケ・前連失注を有効商談数(=アポイント)で割った%
-    { label: 'リスケ・前失率', get: (r) => pct(r.reschedule + r.zenrenLost, r.appointment) },
-    { label: '成約法人数', get: (r) => String(r.closedCorps) },
-    { label: '前確OKに対しての法人成約率', get: (r) => pct(r.closedCorps, r.preOk) },
-    { label: '成約拠点数', get: (r) => String(r.closedSites) },
-    { label: '複数拠点比率', get: (r) => pct(r.closedSites, r.closedCorps) },
-    { label: '保留A法人数', get: (r) => String(r.holdA) },
-    { label: '保留B法人数', get: (r) => String(r.holdB) },
-    { label: '評価', get: blank },
-  ];
-  return <FlatTable cols={cols} rows={sorted.map((r) => ({ key: r.id, row: r }))} total={total} totalLabel="ALL" empty="該当者が選ばれていません(上の「該当者の選択」から選んでください)" />;
-}
-
-type ClRow = Row & { deptName: string };
-
-/**
- * クローザー数値関連(役職がCLのアカウント)。前確の表と同じ拾い方(要望):
- * - 自分の商談案件=アポ実績のCLが本人の案件。成約法人数・成約拠点数=その店舗名のET実績の進捗が「ET」「成約」(重説OK+ET)。法人=申込名義ごと、拠点=地点番号ごと
- * - 法人成約率=成約法人数÷有効商談数(取次不可を除く、商談を実施できた数)、複数拠点比率=成約拠点数÷成約法人数、成約拠点数進捗=成約拠点数÷成約拠点数予算
- * - 保留A・B/失注・月内失注/取次不可の法人数=アポ実績の進捗(店舗名ごとに1)
- * 予算(法人成約数・複数拠点比率)・即決率・案件決着率・手書き明細・CL評価は算出方法が未定のため空欄
- */
-function CloserTable({ rows }: { rows: ClRow[] }) {
-  const blank = () => '';
-  const total = totalRow(rows) as ClRow;
-  const cols: Col<ClRow>[] = [
-    { label: 'ランク', get: blank },
-    { label: 'CL担当', get: (r) => r.name },
-    { label: '部署', get: (r) => r.deptName },
-    { label: '法人成約数予算', get: blank },
-    { label: '成約拠点数予算', get: (r) => r.budget.contractSites ?? '' },
-    { label: '複数拠点比率予算', get: blank },
-    { label: '訪問数', get: (r) => String(r.meetingDone) },
-    { label: '成約法人数', get: (r) => String(r.closedCorps) },
-    { label: '成約拠点数', get: (r) => String(r.closedSites) },
-    { label: '成約拠点数進捗', get: (r) => pct(r.closedSites, num(r.budget.contractSites)) },
-    { label: '法人成約率', get: (r) => pct(r.closedCorps, r.validMeetings) },
-    { label: '複数拠点比率', get: (r) => pct(r.closedSites, r.closedCorps) },
-    { label: '即決率', get: blank },
-    { label: '案件決着率', get: blank },
-    { label: 'pt数', get: (r) => String(r.points) },
-    { label: '保留A法人数', get: (r) => String(r.holdA) },
-    { label: '保留B法人数', get: (r) => String(r.holdB) },
-    { label: '失注・月内失注法人数', get: (r) => String(r.lostCorps) },
-    { label: '取次不可法人数', get: (r) => String(r.noTransferCorps) },
-    { label: '手書き明細使用数', get: blank },
-    { label: '手書き明細使用率', get: blank },
-    { label: 'CL評価', get: blank },
-  ];
-  return <FlatTable cols={cols} rows={rows.map((r) => ({ key: r.userId, row: r }))} total={total} totalLabel="ALL" empty="該当者が選ばれていません(上の「該当者の選択」から選んでください)" />;
-}
-
-function DepartmentTable({ period, deptName, rows, metrics }: { period: string; deptName: string; rows: Row[]; metrics: Metric[] }) {
-  const total = totalRow(rows);
-  const th: React.CSSProperties = {
-    position: 'sticky',
-    top: 0,
-    zIndex: 2,
-    background: 'var(--color-subtle)',
-    fontSize: 10.5,
-    padding: '4px 6px',
-    borderBottom: '1px solid var(--color-border-strong)',
-    borderRight: '1px solid var(--color-border)',
-    whiteSpace: 'normal',
-    lineHeight: 1.25,
-    textAlign: 'center',
-  };
-  const td: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', whiteSpace: 'nowrap' };
-  const sticky = (left: number, w: number, bg = 'var(--color-surface)'): React.CSSProperties => ({ position: 'sticky', left, zIndex: 1, background: bg, minWidth: w, maxWidth: w });
-
-  return (
-    <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
-      <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content' }}>
-        <thead>
-          <tr>
-            <th style={{ ...th, ...sticky(0, 96, 'var(--color-subtle)'), zIndex: 3 }}>氏名</th>
-            <th style={{ ...th, minWidth: 64 }}>役職</th>
-            <th style={{ ...th, minWidth: 56 }}>部署</th>
-            {metrics.map((m) => (
-              <th key={m.key} style={{ ...th, minWidth: m.width ?? 58, maxWidth: m.width ?? 70 }}>
-                {m.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.userId}>
-              <td style={{ ...td, ...sticky(0, 96) }}>{r.name}</td>
-              <td style={td}>{roleLabel(r.roles)}</td>
-              <td style={td}>{deptName}</td>
-              {metrics.map((m) =>
-                m.key.startsWith('budget.') ? (
-                  <td key={m.key} style={{ ...td, padding: 0, background: '#fffdf2' }}>
-                    <BudgetInput period={period} userId={r.userId} budgetKey={m.key.slice(7)} value={r.budget[m.key.slice(7)] ?? ''} />
-                  </td>
-                ) : (
-                  <td key={m.key} style={{ ...td, textAlign: 'right' }}>
-                    {m.value(r)}
-                  </td>
-                ),
-              )}
-            </tr>
-          ))}
-          <tr style={{ fontWeight: 900 }}>
-            <td style={{ ...td, ...sticky(0, 96, 'var(--color-primary-soft)'), fontWeight: 900 }}>ALL</td>
-            <td style={{ ...td, background: 'var(--color-primary-soft)' }} />
-            <td style={{ ...td, background: 'var(--color-primary-soft)' }}>{deptName}</td>
-            {metrics.map((m) => (
-              <td key={m.key} style={{ ...td, textAlign: 'right', background: 'var(--color-primary-soft)' }}>
-                {m.value(total)}
-              </td>
-            ))}
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** 予算の手入力(要望: 予算は全て手入力)。欄を抜けたら保存 */
-function BudgetInput({ period, userId, budgetKey, value }: { period: string; userId: string; budgetKey: string; value: string }) {
-  const [draft, setDraft] = useState(value);
-  const queryClient = useQueryClient();
-  useEffect(() => setDraft(value), [value]);
-  const save = useMutation({
-    mutationFn: (v: string) => api.put('/department-summary/budget', { period, userId, key: budgetKey, value: v }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['department-summary', period] }),
-    onError: (err) => {
-      window.alert(err instanceof ApiError ? err.message : '予算を保存できませんでした');
-      setDraft(value);
-    },
-  });
-  return (
-    <input
-      value={draft}
-      inputMode="decimal"
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft.trim() !== value && save.mutate(draft.trim())}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-      style={{ width: '100%', boxSizing: 'border-box', border: 'none', background: 'transparent', textAlign: 'right', fontSize: 12, padding: '3px 6px', boxShadow: 'none' }}
-    />
-  );
-}
 
 
 /** 選んだアカウントの保存(この端末。null=未選択でそのまま既定の表示) */
