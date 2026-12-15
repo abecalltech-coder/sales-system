@@ -6,6 +6,7 @@ import { usePeriodMonth } from '../lib/usePeriodMonth';
 import { api, ApiError } from '../lib/api';
 import { logCopy } from '../lib/copyLog';
 import { useMe } from '../hooks/useApi';
+import { useIsPhone } from '../lib/useIsPhone';
 
 /**
  * 役割別数値(旧「サマリー」。要望: 名称変更)。
@@ -383,12 +384,14 @@ function PickButton({ title, accounts, selected, onConfirm }: { title: string; a
  * 率: 前確OK=トスアップに対して / リスケ・前連失注・取次不可・商談実施=同じ種別の前確OKに対して(電気の前確OKも総数に含む) / 成約法人・成約拠点・マッチング=同じ種別の商談実施に対して。
  * CLはトスアップ・前確OKの率を出さず「-」(前確OKは担当アポ詳細の件数)
  */
-function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
-  if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0 }}>該当者がいません</p>;
+const pc = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : '-');
+
+/** 表示している人の合計(ALL行) */
+function totalStats(rows: Row[]): RoleStats {
   const add = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] ?? 0));
   const zero = (n: number) => Array.from({ length: n }, () => 0);
   const keys = ['pre', 'resch', 'zen', 'nt', 'done', 'corp', 'site', 'match'] as const;
-  const all = rows.reduce<RoleStats>(
+  return rows.reduce<RoleStats>(
     (t, r) => {
       const n = { ...t, remain: t.remain + r.rs.remain, toss: r.rs.toss ? add(t.toss ?? zero(4), r.rs.toss) : t.toss };
       for (const k of keys) n[k] = add(t[k], r.rs[k]);
@@ -396,7 +399,17 @@ function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
     },
     { toss: null, pre: zero(4), resch: zero(4), zen: zero(4), nt: zero(4), done: zero(4), remain: 0, corp: zero(4), site: zero(4), match: zero(4) },
   );
-  const pc = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : '-');
+}
+
+/** スマホとPCで見せ方を分ける(要望: それぞれの画面サイズに合うように)。PC=全部の列が見える横長の表、スマホ=種別を切り替える表+名前を押すとカード */
+function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+  const phone = useIsPhone();
+  if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0 }}>該当者がいません</p>;
+  return phone ? <RoleSummaryPhone rows={rows} isCl={isCl} /> : <RoleSummaryWide rows={rows} isCl={isCl} />;
+}
+
+function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+  const all = totalStats(rows);
   const th: React.CSSProperties = { background: '#073763', color: '#fff', fontSize: 10.5, padding: '4px 6px', borderRight: '1px solid #4a5f8c', lineHeight: 1.25, textAlign: 'center', whiteSpace: 'nowrap' };
   const td: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', textAlign: 'center', lineHeight: 1.2 };
   const K4 = ['総数', '訪問', 'オンライン', '電気'];
@@ -425,7 +438,7 @@ function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
         g.kinds.map((_, i) => {
           const [v, r] = g.cell(s, i);
           return (
-            <td key={`${g.title}${i}`} style={td}>
+            <td key={`${g.title}${i}`} style={i === 0 ? { ...td, borderLeft: '2px solid var(--color-border-strong)' } : td}>
               {v}
               {r !== null && <div style={{ fontSize: 9, color: 'var(--color-text-faint)', fontWeight: 400 }}>{r}</div>}
             </td>
@@ -443,7 +456,7 @@ function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
               {isCl ? 'CL' : 'AP'}
             </th>
             {groups.map((g) => (
-              <th key={g.title} colSpan={g.kinds.length} style={th}>
+              <th key={g.title} colSpan={g.kinds.length} style={{ ...th, borderLeft: '2px solid #fff' }}>
                 {g.title}
               </th>
             ))}
@@ -457,6 +470,132 @@ function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
           {line('all', 'ALL', all, '#fff94d')}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** スマホ用(要望): 上のボタンで 総数/訪問/オンライン/電気 を切り替え、1種別ぶんだけ並べる。名前を押すとその人のカード(全種別)を下に出す */
+function RoleSummaryPhone({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+  const KINDS = ['総数', '訪問', 'オンライン', '電気'];
+  const [kind, setKind] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const all = totalStats(rows);
+  // [表示名, キー, 率の分母(null=率なし)]
+  const ITEMS: [string, 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match', 'toss' | 'pre' | 'done' | null][] = [
+    ['トスアップ', 'toss', null],
+    ['前確OK', 'pre', 'toss'],
+    ['リスケ', 'resch', 'pre'],
+    ['前連失注', 'zen', 'pre'],
+    ['取次不可', 'nt', 'pre'],
+    ['商談実施', 'done', 'pre'],
+    ['成約法人', 'corp', 'done'],
+    ['成約拠点', 'site', 'done'],
+    ['マッチング', 'match', 'done'],
+  ];
+  // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ)
+  const val = (s: RoleStats, k: (typeof ITEMS)[number][1], i: number): number | null => {
+    if (k === 'toss') return s.toss ? s.toss[i] : null;
+    if (i === 3 && k !== 'pre') return null;
+    return s[k][i];
+  };
+  const th: React.CSSProperties = { background: '#073763', color: '#fff', fontSize: 11, padding: '5px 8px', whiteSpace: 'nowrap', textAlign: 'center', borderRight: '1px solid #4a5f8c' };
+  const td: React.CSSProperties = { padding: '5px 8px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', textAlign: 'center', whiteSpace: 'nowrap', lineHeight: 1.25, minWidth: 56 };
+  const cell = (s: RoleStats, it: (typeof ITEMS)[number], i: number) => {
+    const v = val(s, it[1], i);
+    if (v === null) return <span style={{ color: 'var(--color-text-faint)' }}>-</span>;
+    const den = it[2] ? val(s, it[2], i) : null;
+    return (
+      <>
+        <div style={{ fontSize: 14, fontWeight: 900 }}>{v}</div>
+        {it[2] && <div style={{ fontSize: 10, color: 'var(--color-text-secondary)' }}>{den === null ? '-' : pc(v, den)}</div>}
+      </>
+    );
+  };
+  const line = (key: string, label: string, s: RoleStats, bg?: string) => (
+    <tr key={key} style={bg ? { background: bg } : undefined}>
+      <td
+        onClick={key === 'all' ? undefined : () => setOpenId(openId === key ? null : key)}
+        style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, zIndex: 1, background: bg ?? 'var(--color-surface)', fontWeight: 900, fontSize: 13, color: key === 'all' ? undefined : 'var(--color-primary)', minWidth: 72 }}
+      >
+        {label}
+      </td>
+      {ITEMS.map((it) => (
+        <td key={it[0]} style={td}>
+          {cell(s, it, kind)}
+        </td>
+      ))}
+      <td style={{ ...td, fontWeight: 900, fontSize: 14 }}>{kind <= 1 ? s.remain : '-'}</td>
+    </tr>
+  );
+  const opened = rows.find((r) => r.userId === openId);
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+        {KINDS.map((k, i) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKind(i)}
+            style={{ flex: 1, padding: '6px 0', fontSize: 12, fontWeight: kind === i ? 900 : 400, background: kind === i ? 'var(--color-primary-soft)' : undefined, borderColor: kind === i ? 'var(--color-primary-border)' : undefined, color: kind === i ? 'var(--color-primary)' : undefined }}
+          >
+            {k}
+          </button>
+        ))}
+      </div>
+      <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
+        <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content', minWidth: '100%' }}>
+          <thead>
+            <tr>
+              <th style={{ ...th, position: 'sticky', left: 0, zIndex: 2, textAlign: 'left' }}>{isCl ? 'CL' : 'AP'}</th>
+              {ITEMS.map((it) => (
+                <th key={it[0]} style={th}>
+                  {it[0]}
+                </th>
+              ))}
+              <th style={th}>残訪問</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => line(r.userId, r.name.split(/\s+/)[0], r.rs))}
+            {line('all', 'ALL', all, '#fff94d')}
+          </tbody>
+        </table>
+      </div>
+      <p style={{ fontSize: 10, color: 'var(--color-text-faint)', margin: '4px 0 0' }}>
+        数字の下の%=前確OKはトスアップ比、リスケ〜商談実施は前確OK比、成約・マッチングは商談実施比。名前を押すと全種別のカードが開きます。
+      </p>
+      {opened && (
+        <div style={{ marginTop: 8, border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: 'var(--color-primary-soft)', fontWeight: 900, fontSize: 13 }}>
+            <span>{opened.name}</span>
+            <span style={{ fontSize: 11 }}>残訪問 {opened.rs.remain}</span>
+          </div>
+          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <thead>
+              <tr>
+                <th style={{ ...th, borderRight: 'none' }} />
+                {KINDS.map((k) => (
+                  <th key={k} style={{ ...th, borderRight: 'none' }}>
+                    {k}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {ITEMS.map((it) => (
+                <tr key={it[0]}>
+                  <td style={{ ...td, textAlign: 'left', fontSize: 12 }}>{it[0]}</td>
+                  {KINDS.map((_, i) => (
+                    <td key={i} style={td}>
+                      {cell(opened.rs, it, i)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
