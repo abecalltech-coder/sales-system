@@ -56,7 +56,7 @@ interface Row {
 
 interface SummaryResponse {
   period: string;
-  preConfirmers: { id: string; name: string; departmentName: string; tossCount: number; preOk: number; reschedule: number; zenrenLost: number; noTransfer: number; appointment: number; holdA: number; holdB: number; closedCorps: number; closedSites: number }[];
+  preConfirmers: { id: string; name: string; departmentName: string; tossCount: number; preOk: number; reschedule: number; zenrenLost: number; noTransfer: number; appointment: number; holdA: number; holdB: number; closedCorps: number; closedSites: number; rs: RoleStats }[];
   departments: { id: string; name: string; rows: Row[] }[];
 }
 
@@ -194,9 +194,13 @@ export function SummarySheetsPage() {
         {data && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* APサマリー・CLサマリーだけを出す(要望: ほかのサマリーは消した) */}
+            <SummarySection title="■前確者サマリー">
+              <RoleSummaryTable rows={(data.preConfirmers ?? []).map((p) => ({ userId: p.id, name: p.name, rs: p.rs }))} mode="pre" />
+            </SummarySection>
+
             <SummarySection title="■CLサマリー(クローザー)">
               <PickButton title="クローザーの該当者の選択" accounts={accounts} selected={clIds} onConfirm={setClPick} />
-              <RoleSummaryTable rows={clRows} isCl />
+              <RoleSummaryTable rows={clRows} mode="cl" />
             </SummarySection>
 
             {apDepartments.length === 0 && (
@@ -210,7 +214,7 @@ export function SummarySheetsPage() {
                 title={`■${d.name} APサマリー`}
               >
                 {d.rows.length > 0 ? (
-                  <RoleSummaryTable rows={d.rows} />
+                  <RoleSummaryTable rows={d.rows} mode="ap" />
                 ) : (
                   <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0, padding: '8px 10px', border: '1px dashed var(--color-border)', borderRadius: 'var(--radius-md)' }}>
                     この部署に所属する役職AP(APリーダー)のアカウントがまだありません。ユーザー管理で「所属」と「役職」を設定すると表示されます。
@@ -387,7 +391,10 @@ function PickButton({ title, accounts, selected, onConfirm }: { title: string; a
 const pc = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : '-');
 
 /** 表示している人の合計(ALL行) */
-function totalStats(rows: Row[]): RoleStats {
+type SumRow = { userId: string; name: string; rs: RoleStats };
+type SumMode = 'ap' | 'cl' | 'pre';
+
+function totalStats(rows: SumRow[]): RoleStats {
   const add = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] ?? 0));
   const zero = (n: number) => Array.from({ length: n }, () => 0);
   const keys = ['pre', 'resch', 'zen', 'nt', 'done', 'corp', 'site', 'match'] as const;
@@ -402,13 +409,15 @@ function totalStats(rows: Row[]): RoleStats {
 }
 
 /** スマホとPCで見せ方を分ける(要望: それぞれの画面サイズに合うように)。PC=全部の列が見える横長の表、スマホ=種別を切り替える表+名前を押すとカード */
-function RoleSummaryTable({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+function RoleSummaryTable({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   const phone = useIsPhone();
   if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--color-text-faint)', margin: 0 }}>該当者がいません</p>;
-  return phone ? <RoleSummaryPhone rows={rows} isCl={isCl} /> : <RoleSummaryWide rows={rows} isCl={isCl} />;
+  return phone ? <RoleSummaryPhone rows={rows} mode={mode} /> : <RoleSummaryWide rows={rows} mode={mode} />;
 }
 
-function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
+  const isCl = mode === 'cl';
+  const tossLabel = mode === 'pre' ? '前確対応数' : 'トスアップ';
   const all = totalStats(rows);
   const th: React.CSSProperties = { background: '#073763', color: '#fff', fontSize: 10.5, padding: '4px 6px', borderRight: '1px solid #4a5f8c', lineHeight: 1.25, textAlign: 'center', whiteSpace: 'nowrap' };
   const td: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', textAlign: 'center', lineHeight: 1.2 };
@@ -417,8 +426,8 @@ function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
   type G = { title: string; kinds: string[]; cell: (s: RoleStats, i: number) => [string, string | null] };
   const num = (v: number): [string, string | null] => [String(v), null];
   const groups: G[] = [
-    { title: 'トスアップ', kinds: K4, cell: (s, i) => (s.toss ? num(s.toss[i]) : ['-', null]) },
-    { title: isCl ? '前確OK(担当アポ詳細)' : '前確OK(率=トスアップ比)', kinds: K4, cell: (s, i) => [String(s.pre[i]), s.toss ? pc(s.pre[i], s.toss[i]) : '-'] },
+    { title: tossLabel, kinds: K4, cell: (s, i) => (s.toss ? num(s.toss[i]) : ['-', null]) },
+    { title: isCl ? '前確OK(担当アポ詳細)' : `前確OK(率=${tossLabel}比)`, kinds: K4, cell: (s, i) => [String(s.pre[i]), s.toss ? pc(s.pre[i], s.toss[i]) : '-'] },
     ...([['リスケ', 'resch'], ['前連失注', 'zen'], ['取次不可', 'nt'], ['商談実施', 'done']] as const).map(([t, k]): G => ({
       title: `${t}(率=前確OK比)`,
       kinds: K3,
@@ -438,9 +447,16 @@ function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
         g.kinds.map((_, i) => {
           const [v, r] = g.cell(s, i);
           return (
-            <td key={`${g.title}${i}`} style={i === 0 ? { ...td, borderLeft: '2px solid var(--color-border-strong)' } : td}>
+            <td
+              key={`${g.title}${i}`}
+              style={
+                i === 0
+                  ? { ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? 'var(--color-primary-soft)', fontSize: 15, fontWeight: 900, color: 'var(--color-primary)', minWidth: 46 }
+                  : { ...td, fontSize: 11, fontWeight: 400, color: 'var(--color-text-secondary)' }
+              }
+            >
               {v}
-              {r !== null && <div style={{ fontSize: 9, color: 'var(--color-text-faint)', fontWeight: 400 }}>{r}</div>}
+              {r !== null && <div style={{ fontSize: i === 0 ? 11 : 9, color: i === 0 ? 'var(--color-primary)' : 'var(--color-text-faint)', fontWeight: i === 0 ? 700 : 400 }}>{r}</div>}
             </td>
           );
         }),
@@ -453,7 +469,7 @@ function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
         <thead>
           <tr>
             <th rowSpan={2} style={{ ...th, position: 'sticky', left: 0, zIndex: 2, minWidth: 80 }}>
-              {isCl ? 'CL' : 'AP'}
+              {mode === 'cl' ? 'CL' : mode === 'pre' ? '前確' : 'AP'}
             </th>
             {groups.map((g) => (
               <th key={g.title} colSpan={g.kinds.length} style={{ ...th, borderLeft: '2px solid #fff' }}>
@@ -462,7 +478,7 @@ function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
             ))}
           </tr>
           <tr>
-            {groups.flatMap((g) => g.kinds.map((k) => <th key={`${g.title}${k}`} style={{ ...th, fontWeight: 400 }}>{k}</th>))}
+            {groups.flatMap((g) => g.kinds.map((k, ki) => <th key={`${g.title}${k}`} style={ki === 0 && g.kinds.length > 1 ? { ...th, background: '#1c5fa8', fontWeight: 900, fontSize: 12 } : { ...th, fontWeight: 400 }}>{k}</th>))}
           </tr>
         </thead>
         <tbody>
@@ -475,14 +491,15 @@ function RoleSummaryWide({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
 }
 
 /** スマホ用(要望): 上のボタンで 総数/訪問/オンライン/電気 を切り替え、1種別ぶんだけ並べる。名前を押すとその人のカード(全種別)を下に出す */
-function RoleSummaryPhone({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
+function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
+  const tossLabel = mode === 'pre' ? '前確対応数' : 'トスアップ';
   const KINDS = ['総数', '訪問', 'オンライン', '電気'];
   const [kind, setKind] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const all = totalStats(rows);
   // [表示名, キー, 率の分母(null=率なし)]
   const ITEMS: [string, 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match', 'toss' | 'pre' | 'done' | null][] = [
-    ['トスアップ', 'toss', null],
+    [tossLabel, 'toss', null],
     ['前確OK', 'pre', 'toss'],
     ['リスケ', 'resch', 'pre'],
     ['前連失注', 'zen', 'pre'],
@@ -546,7 +563,7 @@ function RoleSummaryPhone({ rows, isCl }: { rows: Row[]; isCl?: boolean }) {
         <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content', minWidth: '100%' }}>
           <thead>
             <tr>
-              <th style={{ ...th, position: 'sticky', left: 0, zIndex: 2, textAlign: 'left' }}>{isCl ? 'CL' : 'AP'}</th>
+              <th style={{ ...th, position: 'sticky', left: 0, zIndex: 2, textAlign: 'left' }}>{mode === 'cl' ? 'CL' : mode === 'pre' ? '前確' : 'AP'}</th>
               {ITEMS.map((it) => (
                 <th key={it[0]} style={th}>
                   {it[0]}

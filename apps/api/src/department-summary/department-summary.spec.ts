@@ -138,5 +138,10 @@ describe('部署別サマリー', () => {
       closedCorps: 2, // 株式会社A(2地点)・株式会社B。Cは別店舗、失注は数えない
       closedSites: 3,
     });
+    // 前確者サマリー: 前確対応数(トス)=4、前確OK=3。種別は [総数,訪問,オンライン,電気]
+    const rs = maeda!.rs as { toss: number[]; pre: number[] };
+    expect(rs.toss[0]).toBe(4);
+    expect(rs.pre[0]).toBe(3);
+    expect(rs.toss.slice(1).reduce((a, b) => a + b, 0)).toBe(4);
   });
 });

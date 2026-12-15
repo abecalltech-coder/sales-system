@@ -81,7 +81,7 @@ class DepartmentSummaryService {
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { tossCaseId: true, caseName: true, hook: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
+        select: { tossCaseId: true, caseName: true, hook: true, preConfirmStatusId: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
       this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
@@ -173,6 +173,24 @@ class DepartmentSummaryService {
       }
       return out;
     };
+    // AP/CLサマリー・前確者サマリーの数え方(共通)。tossList=null はトスアップしない人(CL)
+    // 前確OK=preList、リスケ・前連失注・取次不可・商談実施・残訪問=アポ実績の apposList、成約法人・拠点・マッチング=ET実績の etList
+    const statsFor = (
+      tossList: { hook: string | null }[] | null,
+      preList: { hook: string | null }[],
+      apposList: (typeof appointments)[number][],
+      etList: Record<string, string>[],
+    ) => ({
+      toss: tossList ? byKind(tossList, (t) => t.hook) : null,
+      pre: byKind(preList, (x) => x.hook),
+      resch: byKind(apposList.filter((a) => isResche(a.progressStatusId)), (a) => a.hook),
+      zen: byKind(apposList.filter((a) => isZenren(a.progressStatusId)), (a) => a.hook),
+      nt: byKind(apposList.filter((a) => isNoTransfer(a.progressStatusId)), (a) => a.hook),
+      done: byKind(apposList.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId)), (a) => a.hook),
+      // 残訪問=まだ商談を実施していない訪問案件(アポ確定・商談前。リスケ・前連失注・取次不可・キャンセルは除く)
+      remain: apposList.filter((a) => isRemaining(a.meetingStatusId) && !isInvalidAppo(a.progressStatusId) && !isResche(a.progressStatusId) && !isZenren(a.progressStatusId) && kindOf(a.hook) === 1).length,
+      ...etByKind(etList),
+    });
     const rowFor = (u: (typeof users)[number]) => {
       const name = norm(u.name);
       const roles = u.roles.map((r) => r.role.code);
@@ -195,18 +213,7 @@ class DepartmentSummaryService {
       const apposRs = !name ? [] : appointments.filter((a) => (isCl ? norm(st(a.closerStatusId)?.displayName) === name : norm(a.apStaffName) === name));
       const etMine = !name ? [] : etValues.filter((v) => norm(isCl ? v['CL'] : v['AP']) === name);
       const preRs = isCl ? apposRs : [...myTosses.filter((t) => isPreOk(t.progressStatusId)), ...formAppos];
-      const done = apposRs.filter((a) => isMeetingDone(a.meetingStatusId) && !isNoTransfer(a.progressStatusId));
-      const rs = {
-        toss: isCl ? null : byKind(myTosses, (t) => t.hook),
-        pre: byKind(preRs, (x) => x.hook),
-        resch: byKind(apposRs.filter((a) => isResche(a.progressStatusId)), (a) => a.hook),
-        zen: byKind(apposRs.filter((a) => isZenren(a.progressStatusId)), (a) => a.hook),
-        nt: byKind(apposRs.filter((a) => isNoTransfer(a.progressStatusId)), (a) => a.hook),
-        done: byKind(done, (a) => a.hook),
-        // 残訪問=まだ商談を実施していない訪問案件(アポ確定・商談前。リスケ・前連失注・取次不可・キャンセルは除く)
-        remain: apposRs.filter((a) => isRemaining(a.meetingStatusId) && !isInvalidAppo(a.progressStatusId) && !isResche(a.progressStatusId) && !isZenren(a.progressStatusId) && kindOf(a.hook) === 1).length,
-        ...etByKind(etMine),
-      };
+      const rs = statsFor(isCl ? null : myTosses, preRs, apposRs, etMine);
       return {
         userId: u.id,
         name: u.name,
@@ -266,6 +273,13 @@ class DepartmentSummaryService {
           holdB: corps(isHoldB),
           closedCorps: closed.corps,
           closedSites: closed.sites,
+          // 前確者サマリー(要望): トス実績・アポ実績・ET実績の「前確」列が本人の案件。前確対応数=トス実績の前確が本人のトス
+          rs: statsFor(
+            mine,
+            mine.filter((t) => isPreOk(t.progressStatusId)),
+            appointments.filter((a) => a.preConfirmStatusId === x.id),
+            etValues.filter((v) => norm(v['前確']) === norm(x.displayName)),
+          ),
         };
       });
     return {
