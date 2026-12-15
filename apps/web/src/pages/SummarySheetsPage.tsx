@@ -420,77 +420,102 @@ function RoleSummaryTable({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   return phone ? <RoleSummaryPhone rows={rows} mode={mode} /> : <RoleSummaryWide rows={rows} mode={mode} />;
 }
 
+/** PC用の項目の色(要望: 前確までの流れ=青、失注系=赤、商談・成約=緑。見出しの濃い色は表の見出しと同じく直書き) */
+const WIDE_COLORS = { flow: '#1c5fa8', lost: '#b3402f', deal: '#2e7d4f' } as const;
+
+/** PC用(要望): 項目ごとに「件数」と「率(〇〇比)」を並べ、見出しを色分け。上のボタンで 総数/訪問/オンライン/電気 を切り替え(最初は総数)。中央揃え */
 function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   const isCl = mode === 'cl';
   const tossLabel = mode === 'pre' ? '前確対応数' : 'トスアップ';
+  const KINDS = ['総数', '訪問', 'オンライン', '電気'];
+  const [kind, setKind] = useState(0);
   const all = totalStats(rows);
-  const th: React.CSSProperties = { background: '#073763', color: '#fff', fontSize: 10.5, padding: '4px 6px', borderRight: '1px solid #4a5f8c', lineHeight: 1.25, textAlign: 'center', whiteSpace: 'nowrap' };
-  const td: React.CSSProperties = { fontSize: 12, padding: '3px 6px', borderBottom: '1px solid var(--color-sunken)', borderRight: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', textAlign: 'center', lineHeight: 1.2 };
-  const K4 = ['総数', '訪問', 'オンライン', '電気'];
-  const K3 = K4.slice(0, 3);
-  type G = { title: string; kinds: string[]; cell: (s: RoleStats, i: number) => [string, string | null] };
-  const num = (v: number): [string, string | null] => [String(v), null];
-  const groups: G[] = [
-    { title: tossLabel, kinds: K4, cell: (s, i) => (s.toss ? num(s.toss[i]) : ['-', null]) },
-    { title: isCl ? '前確OK(担当アポ詳細)' : `前確OK(率=${tossLabel}比)`, kinds: K4, cell: (s, i) => [String(s.pre[i]), s.toss ? pc(s.pre[i], s.toss[i]) : '-'] },
-    ...([['リスケ', 'resch'], ['前連失注', 'zen'], ['取次不可', 'nt'], ['商談実施', 'done']] as const).map(([t, k]): G => ({
-      title: `${t}(率=前確OK比)`,
-      kinds: K3,
-      cell: (s, i) => [String(s[k][i]), pc(s[k][i], s.pre[i])],
-    })),
-    { title: '残訪問', kinds: ['件数'], cell: (s) => num(s.remain) },
-    ...([['成約法人数', 'corp'], ['成約拠点数', 'site'], ['当月マッチング数', 'match']] as const).map(([t, k]): G => ({
-      title: `${t}(率=商談実施比)`,
-      kinds: K3,
-      cell: (s, i) => [String(s[k][i]), pc(s[k][i], s.done[i])],
-    })),
+  type Key = 'toss' | 'pre' | 'resch' | 'zen' | 'nt' | 'done' | 'corp' | 'site' | 'match';
+  // [表示名, キー, 率の分母, 分母の呼び名, 色]
+  const ITEMS: [string, Key, Key | null, string, string][] = [
+    [tossLabel, 'toss', null, '', WIDE_COLORS.flow],
+    ['前確OK', 'pre', 'toss', `${tossLabel}比`, WIDE_COLORS.flow],
+    ['リスケ', 'resch', 'pre', '前確OK比', WIDE_COLORS.lost],
+    ['前連失注', 'zen', 'pre', '前確OK比', WIDE_COLORS.lost],
+    ['取次不可', 'nt', 'pre', '前確OK比', WIDE_COLORS.lost],
+    ['商談実施', 'done', 'pre', '前確OK比', WIDE_COLORS.deal],
+    ['成約法人数', 'corp', 'done', '商談実施比', WIDE_COLORS.deal],
+    ['成約拠点数', 'site', 'done', '商談実施比', WIDE_COLORS.deal],
+    ['当月マッチング数', 'match', 'done', '商談実施比', WIDE_COLORS.deal],
   ];
+  // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ。総数には含む)
+  const val = (s: RoleStats, k: Key, i: number): number | null => {
+    if (k === 'toss') return s.toss ? s.toss[i] : null;
+    if (i === 3 && k !== 'pre') return null;
+    return s[k][i];
+  };
+  const th: React.CSSProperties = { color: '#fff', fontSize: 11, padding: '5px 8px', borderRight: '1px solid rgba(255,255,255,.35)', lineHeight: 1.25, textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', fontWeight: 600 };
+  const td: React.CSSProperties = { padding: '5px 8px', borderBottom: '1px solid var(--color-sunken)', whiteSpace: 'nowrap', textAlign: 'center', verticalAlign: 'middle', lineHeight: 1.2 };
   const line = (key: string, label: string, s: RoleStats, bg?: string) => (
-    <tr key={key} style={bg ? { background: bg, fontWeight: 900 } : undefined}>
-      <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: bg ?? 'var(--color-surface)', zIndex: 1 }}>{label}</td>
-      {groups.flatMap((g) =>
-        g.kinds.map((_, i) => {
-          const [v, r] = g.cell(s, i);
-          return (
-            <td
-              key={`${g.title}${i}`}
-              style={
-                i === 0
-                  ? { ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? 'var(--color-primary-soft)', fontSize: 15, fontWeight: 900, color: 'var(--color-primary)', minWidth: 46 }
-                  : { ...td, fontSize: 11, fontWeight: 400, color: 'var(--color-text-secondary)' }
-              }
-            >
-              {v}
-              {r !== null && <div style={{ fontSize: i === 0 ? 11 : 9, color: i === 0 ? 'var(--color-primary)' : 'var(--color-text-faint)', fontWeight: i === 0 ? 700 : 400 }}>{r}</div>}
-            </td>
+    <tr key={key} style={bg ? { background: bg } : undefined}>
+      <td style={{ ...td, position: 'sticky', left: 0, zIndex: 1, background: bg ?? 'var(--color-surface)', fontSize: 13, fontWeight: 700, minWidth: 80 }}>{label}</td>
+      {ITEMS.flatMap((it) => {
+        const v = val(s, it[1], kind);
+        const den = it[2] ? val(s, it[2], kind) : null;
+        const cells = [
+          <td key={`${it[0]}n`} style={{ ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? `color-mix(in srgb, ${it[4]} 14%, transparent)`, fontSize: 15, fontWeight: 800, minWidth: 52 }}>
+            {v === null ? <span style={{ color: 'var(--color-text-faint)', fontWeight: 400 }}>-</span> : v}
+          </td>,
+        ];
+        if (it[2]) {
+          cells.push(
+            <td key={`${it[0]}r`} style={{ ...td, fontSize: 12, color: 'var(--color-text-secondary)', minWidth: 52 }}>
+              {v === null || den === null ? '-' : pc(v, den)}
+            </td>,
           );
-        }),
-      )}
+        }
+        return cells;
+      })}
+      <td style={{ ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? `color-mix(in srgb, ${WIDE_COLORS.deal} 14%, transparent)`, fontSize: 15, fontWeight: 800, minWidth: 52 }}>{kind <= 1 ? s.remain : '-'}</td>
     </tr>
   );
   return (
-    <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
-      <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content', minWidth: '100%' }}>
-        <thead>
-          <tr>
-            <th rowSpan={2} style={{ ...th, position: 'sticky', left: 0, zIndex: 2, minWidth: 80 }}>
-              {mode === 'cl' ? 'CL' : mode === 'pre' ? '前確' : 'AP'}
-            </th>
-            {groups.map((g) => (
-              <th key={g.title} colSpan={g.kinds.length} style={{ ...th, borderLeft: '2px solid #fff' }}>
-                {g.title}
+    <div>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+        {KINDS.map((k, i) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKind(i)}
+            style={{ padding: '4px 16px', fontSize: 12, fontWeight: kind === i ? 800 : 400, background: kind === i ? 'var(--color-primary-soft)' : undefined, borderColor: kind === i ? 'var(--color-primary-border)' : undefined, color: kind === i ? 'var(--color-primary)' : undefined }}
+          >
+            {k}
+          </button>
+        ))}
+      </div>
+      <div style={{ overflowX: 'auto', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
+        <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: 'max-content', minWidth: '100%' }}>
+          <thead>
+            <tr>
+              <th rowSpan={2} style={{ ...th, background: '#073763', position: 'sticky', left: 0, zIndex: 2, minWidth: 80 }}>
+                {isCl ? 'CL' : mode === 'pre' ? '前確' : 'AP'}
               </th>
-            ))}
-          </tr>
-          <tr>
-            {groups.flatMap((g) => g.kinds.map((k, ki) => <th key={`${g.title}${k}`} style={ki === 0 && g.kinds.length > 1 ? { ...th, background: '#1c5fa8', fontWeight: 900, fontSize: 12 } : { ...th, fontWeight: 400 }}>{k}</th>))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => line(r.userId, r.name, r.rs))}
-          {line('all', 'ALL', all, '#fff94d')}
-        </tbody>
-      </table>
+              {ITEMS.map((it) => (
+                <th key={it[0]} colSpan={it[2] ? 2 : 1} style={{ ...th, background: it[4], borderLeft: '2px solid #fff' }}>
+                  {it[0]}
+                </th>
+              ))}
+              <th style={{ ...th, background: WIDE_COLORS.deal, borderLeft: '2px solid #fff' }}>残訪問</th>
+            </tr>
+            <tr>
+              {ITEMS.flatMap((it) => [
+                <th key={`${it[0]}n`} style={{ ...th, background: it[4], fontWeight: 400, borderLeft: '2px solid #fff' }}>件数</th>,
+                ...(it[2] ? [<th key={`${it[0]}r`} style={{ ...th, background: it[4], fontWeight: 400, fontSize: 10 }}>{it[3]}</th>] : []),
+              ])}
+              <th style={{ ...th, background: WIDE_COLORS.deal, fontWeight: 400, borderLeft: '2px solid #fff' }}>件数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => line(r.userId, r.name, r.rs))}
+            {line('all', 'ALL', all, '#fff94d')}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
