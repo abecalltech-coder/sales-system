@@ -17,6 +17,8 @@ import { tossProgressRank, compareByRankThenTime } from '../../lib/progressPrior
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { usePeriodMonth, formatPeriodMonth } from '../../lib/usePeriodMonth';
 import { BulkImportTossCasesModal } from './BulkImportTossCasesModal';
+import { EntryModal } from '../../components/EntryModal';
+import { TossEntryForm } from './TossEntryPage';
 
 const CALL_DIRECTION_OPTIONS = [
   { id: '架電', label: '架電' },
@@ -63,7 +65,6 @@ export function TossCasesListPage() {
   };
 
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ corporateName: '', contactName: '', phone: '', memo: '' });
   const [error, setError] = useState<string | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
@@ -73,17 +74,6 @@ export function TossCasesListPage() {
   const [meetingAtInput, setMeetingAtInput] = useState('');
   const [meetingFormatInput, setMeetingFormatInput] = useState('');
   const [preContactError, setPreContactError] = useState<string | null>(null);
-
-  const createMutation = useMutation({
-    mutationFn: () => api.post<{ id: string }>('/toss-cases', form),
-    onSuccess: () => {
-      setError(null);
-      setShowCreate(false);
-      setForm({ corporateName: '', contactName: '', phone: '', memo: '' });
-      queryClient.invalidateQueries({ queryKey: ['toss-cases'] });
-    },
-    onError: (err) => setError(err instanceof ApiError ? err.message : '登録に失敗しました'),
-  });
 
   const updateMutation = useMutation({
     mutationFn: (vars: { id: string; version: number; patch: Record<string, unknown> }) =>
@@ -543,8 +533,8 @@ export function TossCasesListPage() {
             <button onClick={() => setBulkImportOpen(true)} style={{ fontSize: 13 }}>
               一括投入
             </button>
-            <button className="btn-primary" onClick={() => setShowCreate((v) => !v)}>
-              {showCreate ? '閉じる' : '＋ 新規案件'}
+            <button className="btn-primary" onClick={() => setShowCreate(true)}>
+              ＋ 新規案件
             </button>
           </div>
         </div>
@@ -552,44 +542,9 @@ export function TossCasesListPage() {
         {error && <p style={{ color: 'var(--color-danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
 
         {showCreate && (
-          <div className="card" style={{ marginBottom: 20, maxWidth: 480 }}>
-            <div style={{ marginBottom: 10 }}>
-              <label>店舗名</label>
-              <input
-                value={form.corporateName}
-                onChange={(e) => setForm({ ...form, corporateName: e.target.value })}
-                placeholder="例: 〇〇株式会社"
-                style={{ display: 'block', width: '100%', marginTop: 4 }}
-              />
-            </div>
-            <div style={{ marginBottom: 10 }}>
-              <label>顧客担当者</label>
-              <input
-                value={form.contactName}
-                onChange={(e) => setForm({ ...form, contactName: e.target.value })}
-                style={{ display: 'block', width: '100%', marginTop: 4 }}
-              />
-            </div>
-            <div style={{ marginBottom: 10 }}>
-              <label>電話番号</label>
-              <input
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                style={{ display: 'block', width: '100%', marginTop: 4 }}
-              />
-            </div>
-            <div style={{ marginBottom: 14 }}>
-              <label>メモ</label>
-              <textarea
-                value={form.memo}
-                onChange={(e) => setForm({ ...form, memo: e.target.value })}
-                style={{ display: 'block', width: '100%', marginTop: 4, minHeight: 60 }}
-              />
-            </div>
-            <button className="btn-primary" onClick={() => createMutation.mutate()} disabled={!form.corporateName || createMutation.isPending}>
-              登録する
-            </button>
-          </div>
+          <EntryModal title="トス登録" onClose={() => setShowCreate(false)}>
+            <TossEntryForm />
+          </EntryModal>
         )}
 
         <PresenceBar viewers={presence.viewers} />

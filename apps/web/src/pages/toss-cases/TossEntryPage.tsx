@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../../components/AppLayout';
 import { useTossFormFields, useMe, TossFormField } from '../../hooks/useApi';
@@ -10,12 +10,14 @@ import { usePresence } from '../../lib/usePresence';
 
 type AnswerValue = string | string[];
 
-/** アポインター用のトス登録フォーム。項目は管理タブ「トスフォーム設定」で変更できる。 */
-export function TossEntryPage() {
+/**
+ * トス登録の入力欄と登録ボタン(要望: トス登録をトス実績のシートの中でも使えるようにする。ページ・シート内の窓で共通)。
+ * 項目は管理タブ「トスフォーム設定」で変更できる。
+ */
+export function TossEntryForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const { data: fields, isLoading } = useTossFormFields(false);
   const { data: me } = useMe();
-  const presence = usePresence('TOSS_NEW', me?.id);
-  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -35,7 +37,8 @@ export function TossEntryPage() {
       setDone(true);
       setError(null);
       setAnswers({});
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      queryClient.invalidateQueries({ queryKey: ['toss-cases'] });
+      onSubmitted?.();
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : '登録に失敗しました'),
   });
@@ -53,6 +56,40 @@ export function TossEntryPage() {
   };
 
   return (
+    <>
+      {error && (
+        <div style={{ background: 'var(--color-danger-soft)', color: 'var(--color-danger)', borderRadius: 6, padding: '8px 12px', fontSize: 13, marginBottom: 12 }}>
+          {error}
+        </div>
+      )}
+      {done && (
+        <div style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)', borderRadius: 6, padding: '8px 12px', fontSize: 13, marginBottom: 12 }}>
+          トスを登録しました。続けて入力できます。
+        </div>
+      )}
+      {isLoading ? (
+        <p style={{ fontSize: 13, color: 'var(--color-text-faint)' }}>読み込み中...</p>
+      ) : (
+        <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 10, boxShadow: 'var(--shadow-sm)', padding: '18px 20px' }}>
+          {(fields ?? []).map((f) => (
+            <FieldInput key={f.id} field={f} value={answers[f.targetKey]} onText={(v) => set(f.targetKey, v)} onToggle={(opt) => toggleMulti(f.targetKey, opt)} />
+          ))}
+          <button className="btn-primary" disabled={submitMutation.isPending} onClick={() => submitMutation.mutate()} style={{ marginTop: 16, width: '100%', padding: '9px 0', fontSize: 13 }}>
+            {submitMutation.isPending ? '登録中...' : 'トスを登録する'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** アポインター用のトス登録ページ(タブ「トス登録」) */
+export function TossEntryPage() {
+  const { data: me } = useMe();
+  const presence = usePresence('TOSS_NEW', me?.id);
+  const navigate = useNavigate();
+
+  return (
     <AppLayout>
       <div className="page" style={{ maxWidth: 640 }}>
         <div className="page-header">
@@ -66,67 +103,7 @@ export function TossEntryPage() {
         </div>
 
         <PresenceBar viewers={presence.viewers} />
-
-        {error && (
-          <div
-            style={{
-              background: 'var(--color-danger-soft)',
-              color: 'var(--color-danger)',
-              borderRadius: 6,
-              padding: '8px 12px',
-              fontSize: 13,
-              marginBottom: 12,
-            }}
-          >
-            {error}
-          </div>
-        )}
-        {done && (
-          <div
-            style={{
-              background: 'var(--color-success-soft)',
-              color: 'var(--color-success)',
-              borderRadius: 6,
-              padding: '8px 12px',
-              fontSize: 13,
-              marginBottom: 12,
-            }}
-          >
-            トスを登録しました。続けて入力できます。
-          </div>
-        )}
-
-        {isLoading ? (
-          <p style={{ fontSize: 13, color: 'var(--color-text-faint)' }}>読み込み中...</p>
-        ) : (
-          <div
-            style={{
-              background: 'var(--color-surface)',
-              border: '1px solid var(--color-border)',
-              borderRadius: 10,
-              boxShadow: 'var(--shadow-sm)',
-              padding: '18px 20px',
-            }}
-          >
-            {(fields ?? []).map((f) => (
-              <FieldInput
-                key={f.id}
-                field={f}
-                value={answers[f.targetKey]}
-                onText={(v) => set(f.targetKey, v)}
-                onToggle={(opt) => toggleMulti(f.targetKey, opt)}
-              />
-            ))}
-            <button
-              className="btn-primary"
-              disabled={submitMutation.isPending}
-              onClick={() => submitMutation.mutate()}
-              style={{ marginTop: 16, width: '100%', padding: '9px 0', fontSize: 13 }}
-            >
-              {submitMutation.isPending ? '登録中...' : 'トスを登録する'}
-            </button>
-          </div>
-        )}
+        <TossEntryForm onSubmitted={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
       </div>
     </AppLayout>
   );

@@ -34,11 +34,10 @@ const fmt = (iso: string | null) =>
  * アポ登録(要望: アポ詳細をトスを通さず単品で作る)。項目は管理タブ「アポフォーム設定」で変更できる。
  * 登録したアポ詳細は下の一覧から本文の編集・コピーができる。
  */
-export function ApoEntryPage() {
+export function ApoEntryPanel() {
   const { data: fields, isLoading } = useTossFormFields(false, 'APPOINTMENT');
   const { data: me } = useMe();
   const isPhone = useIsPhone();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [error, setError] = useState<string | null>(null);
@@ -118,15 +117,7 @@ export function ApoEntryPage() {
     });
 
   return (
-    <AppLayout>
-      {/* スマホは左右に余白を取り、枠が画面からはみ出さないようにする(要望) */}
-      <div className="page" style={{ maxWidth: 760, ...(isPhone ? { padding: '16px 16px 24px' } : {}) }}>
-        <div className="page-header">
-          <h1 className="page-title">アポ登録</h1>
-          <button onClick={() => navigate('/appointments')} style={{ fontSize: 12 }}>
-            アポ実績一覧へ →
-          </button>
-        </div>
+    <>
         <p style={{ fontSize: 12, color: 'var(--color-text-muted)', margin: '0 0 10px' }}>
           トスを通さずにアポ詳細を作ります。アポ実績・CLカレンダーに入り、サマリーのアポ件数にも数えます。
         </p>
@@ -210,7 +201,6 @@ export function ApoEntryPage() {
             </div>
           ))}
         </div>
-      </div>
 
       {editing && (
         <MemoEditor
@@ -225,6 +215,26 @@ export function ApoEntryPage() {
           }}
         />
       )}
+    </>
+  );
+}
+
+/** アポ登録ページ(タブ「アポ登録」) */
+export function ApoEntryPage() {
+  const isPhone = useIsPhone();
+  const navigate = useNavigate();
+  return (
+    <AppLayout>
+      {/* スマホは左右に余白を取り、枠が画面からはみ出さないようにする(要望) */}
+      <div className="page" style={{ maxWidth: 760, ...(isPhone ? { padding: '16px 16px 24px' } : {}) }}>
+        <div className="page-header">
+          <h1 className="page-title">アポ登録</h1>
+          <button onClick={() => navigate('/appointments')} style={{ fontSize: 12 }}>
+            アポ実績一覧へ →
+          </button>
+        </div>
+        <ApoEntryPanel />
+      </div>
     </AppLayout>
   );
 }

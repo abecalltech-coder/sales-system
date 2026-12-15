@@ -17,6 +17,9 @@ import { appointmentProgressRank, compareByRankThenTime } from '../../lib/progre
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { usePeriodMonth, formatPeriodMonth } from '../../lib/usePeriodMonth';
 import { BulkImportAppointmentsModal } from './BulkImportAppointmentsModal';
+import { EntryModal } from '../../components/EntryModal';
+import { ApoEntryPanel } from './ApoEntryPage';
+import { isNavTabAllowed } from '../../lib/navTabs';
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 const inlineInputStyle = { border: 'none', background: 'transparent', font: 'inherit', color: 'inherit', width: '100%', padding: 0 } as const;
@@ -38,6 +41,7 @@ export function AppointmentsListPage() {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [apoEntryOpen, setApoEntryOpen] = useState(false);
   const manualSort = useManualSort('appointments', '/appointments/reorder', 'appointments');
 
   const { data, isLoading } = useAppointments({ page, pageSize, periodMonth, includePrevMonth });
@@ -495,8 +499,20 @@ export function AppointmentsListPage() {
             <button onClick={() => setBulkImportOpen(true)} style={{ fontSize: 13 }}>
               一括投入
             </button>
+            {/* アポ登録をシートの中で開く(要望)。使える役職はタブ表示の「アポ登録」で制御 */}
+            {isNavTabAllowed('/appointments/new', me?.visibleTabs) && (
+              <button className="btn-primary" onClick={() => setApoEntryOpen(true)}>
+                ＋ 新規案件
+              </button>
+            )}
           </div>
         </div>
+
+        {apoEntryOpen && (
+          <EntryModal title="アポ登録" onClose={() => setApoEntryOpen(false)}>
+            <ApoEntryPanel />
+          </EntryModal>
+        )}
 
         {error && <p style={{ color: 'var(--color-danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
 
