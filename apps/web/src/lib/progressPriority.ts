@@ -29,13 +29,13 @@ const TOSS_GROUPS: PriorityGroup[] = [
   { codes: ['PROGRESS_NG'], names: ['NG'] },
 ];
 
-// ET → 成約 → 保留A → 保留B → 失注系(NG・取次不可。種類ごとにまとめる) → AP戻し → リスケ → 新規 → (その他) (要望: 元シートと同じ並び)
+// ET → 成約 → 保留A → 保留B → 失注系(期限超過が一番上、NG・取次不可。種類ごとにまとめる) → AP戻し → リスケ → 新規 → (その他) (要望: 元シートと同じ並び)
 const APPOINTMENT_GROUPS: PriorityGroup[] = [
   { codes: ['PROG_ET'], names: ['ET'] },
   { codes: ['PROG_CONTRACTED'], names: ['成約'] },
   { codes: ['PROG_HOLD_A'], names: ['保留A'] },
   { codes: ['PROG_HOLD_B'], names: ['保留B'] },
-  { codes: [], names: ['NG'], includes: ['NG', '失注', '取次不可'], subgroupByStatus: true },
+  { codes: [], names: ['NG'], includes: ['NG', '失注', '取次不可', '期限超過'], subgroupByStatus: true },
   { codes: [], names: ['AP戻し'] },
   { codes: ['PROG_RESCHEDULE'], names: ['リスケ'] },
   { codes: ['PROG_NEW_VISIT'], names: ['新規', '新規訪問'], includesEmpty: true },
@@ -65,6 +65,8 @@ function makeRank(groups: PriorityGroup[], opts: { otherAfterEmpty?: boolean } =
     if (idx < 0) return (last - 1) * 1000 + 500 + Math.min(Math.max(s.order ?? 0, 0), 499);
     // NGは種類ごとにまとめる(マスタの並び順→表示名順)。各種類の中は日時順
     if (groups[idx].subgroupByStatus && options) {
+      // 期限超過は失注系の一番上(要望)
+      if (s.displayName.includes('期限超過')) return idx * 1000;
       const sorted = [...options].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.displayName.localeCompare(b.displayName, 'ja'));
       return idx * 1000 + 1 + Math.min(sorted.findIndex((o) => o.id === s.id), 998);
     }

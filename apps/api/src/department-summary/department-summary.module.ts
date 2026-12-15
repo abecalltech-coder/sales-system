@@ -81,7 +81,7 @@ class DepartmentSummaryService {
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { tossCaseId: true, caseName: true, hook: true, preConfirmStatusId: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
+        select: { tossCaseId: true, caseName: true, hook: true, preConfirmStatusId: true, simplePreConfirm: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
       this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
@@ -247,6 +247,12 @@ class DepartmentSummaryService {
     // 前確数値関連(要望: 前確担当ごとの表): マスタ管理の「前確担当者」ごとに、そのトスの前確対応数・前確OK・リスケ・前連失注(アポ詳細の進捗)を数える。
     // 部署は同じ名前のユーザーの所属。ほかの列(対象外・成約法人など)は算出方法が決まるまで空欄
     const deptName = (id: string | null) => departments.find((d) => d.id === id)?.name ?? '';
+    const simpleByStore = new Map<string, string>();
+    for (const a of appointments) {
+      const k = norm(a.caseName);
+      const sp = norm(a.simplePreConfirm);
+      if (k && sp) simpleByStore.set(k, sp);
+    }
     const preConfirmers = statuses
       .filter((x) => x.category === 'TOSS_PRE_CONFIRM' && x.active)
       .sort((a, b) => a.order - b.order)
@@ -277,8 +283,10 @@ class DepartmentSummaryService {
           rs: statsFor(
             mine,
             mine.filter((t) => isPreOk(t.progressStatusId)),
-            appointments.filter((a) => a.preConfirmStatusId === x.id),
-            etValues.filter((v) => norm(v['前確']) === norm(x.displayName)),
+            // 簡易前確に名前があるアポ詳細は、簡易前確の人だけに数える(前確の人には数えない)(要望)
+            appointments.filter((a) => (norm(a.simplePreConfirm) ? norm(a.simplePreConfirm) === norm(x.displayName) : a.preConfirmStatusId === x.id)),
+            // ET実績は、同じ店舗名のアポ詳細に簡易前確があればその人、無ければET実績の前確列の人
+            etValues.filter((v) => (simpleByStore.get(norm(v['店舗名'])) ?? norm(v['前確'])) === norm(x.displayName)),
           ),
         };
       });
