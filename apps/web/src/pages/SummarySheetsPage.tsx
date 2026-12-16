@@ -446,6 +446,10 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   ];
   // クローザーはトスアップ・前確OKの列を出さず、リスケ以降だけ(要望。率の分母の前確OKは裏で数える)
   const ITEMS = isCl ? ALL_ITEMS.filter((it) => it[1] !== 'toss' && it[1] !== 'pre') : ALL_ITEMS;
+  // クローザーは赤の項目(リスケ・前連失注・取次不可)を残訪問の後ろへ(要望)。ほかは今までどおり残訪問が最後
+  const isLostItem = (it: (typeof ITEMS)[number]) => isCl && it[4] === WIDE_COLORS.lost;
+  const FRONT = ITEMS.filter((it) => !isLostItem(it));
+  const BACK = ITEMS.filter(isLostItem);
   // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ。総数には含む)
   const val = (s: RoleStats, k: Key, i: number): number | null => {
     if (k === 'toss') return s.toss ? s.toss[i] : null;
@@ -457,7 +461,12 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
   const line = (key: string, label: string, s: RoleStats, bg?: string) => (
     <tr key={key} style={bg ? { background: bg } : undefined}>
       <td style={{ ...td, position: 'sticky', left: 0, zIndex: 1, background: bg ?? 'var(--color-surface)', fontSize: 13, fontWeight: 700, minWidth: 80 }}>{label}</td>
-      {ITEMS.flatMap((it) => {
+      {FRONT.flatMap((it) => bodyCells(it, s, bg))}
+      <td style={{ ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? `color-mix(in srgb, ${WIDE_COLORS.deal} 14%, transparent)`, fontSize: 15, fontWeight: 800, minWidth: 52 }}>{kind <= 1 ? s.remain : '-'}</td>
+      {BACK.flatMap((it) => bodyCells(it, s, bg))}
+    </tr>
+  );
+  const bodyCells = (it: (typeof ITEMS)[number], s: RoleStats, bg?: string) => {
         const v = val(s, it[1], kind);
         const den = it[2] ? val(s, it[2], kind) : null;
         const cells = [
@@ -473,10 +482,16 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
           );
         }
         return cells;
-      })}
-      <td style={{ ...td, borderLeft: '2px solid var(--color-border-strong)', background: bg ?? `color-mix(in srgb, ${WIDE_COLORS.deal} 14%, transparent)`, fontSize: 15, fontWeight: 800, minWidth: 52 }}>{kind <= 1 ? s.remain : '-'}</td>
-    </tr>
+  };
+  const head1 = (it: (typeof ITEMS)[number]) => (
+    <th key={it[0]} colSpan={it[2] ? 2 : 1} style={{ ...th, background: it[4], borderLeft: '2px solid #fff' }}>
+      {it[0]}
+    </th>
   );
+  const head2 = (it: (typeof ITEMS)[number]) => [
+    <th key={`${it[0]}n`} style={{ ...th, background: it[4], fontWeight: 400, borderLeft: '2px solid #fff' }}>件数</th>,
+    ...(it[2] ? [<th key={`${it[0]}r`} style={{ ...th, background: it[4], fontWeight: 400, fontSize: 10 }}>{it[3]}</th>] : []),
+  ];
   return (
     <div>
       <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
@@ -498,19 +513,14 @@ function RoleSummaryWide({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
               <th rowSpan={2} style={{ ...th, background: '#073763', position: 'sticky', left: 0, zIndex: 2, minWidth: 80 }}>
                 {isCl ? 'CL' : mode === 'pre' ? '前確' : 'AP'}
               </th>
-              {ITEMS.map((it) => (
-                <th key={it[0]} colSpan={it[2] ? 2 : 1} style={{ ...th, background: it[4], borderLeft: '2px solid #fff' }}>
-                  {it[0]}
-                </th>
-              ))}
+              {FRONT.map(head1)}
               <th style={{ ...th, background: WIDE_COLORS.deal, borderLeft: '2px solid #fff' }}>残訪問</th>
+              {BACK.map(head1)}
             </tr>
             <tr>
-              {ITEMS.flatMap((it) => [
-                <th key={`${it[0]}n`} style={{ ...th, background: it[4], fontWeight: 400, borderLeft: '2px solid #fff' }}>件数</th>,
-                ...(it[2] ? [<th key={`${it[0]}r`} style={{ ...th, background: it[4], fontWeight: 400, fontSize: 10 }}>{it[3]}</th>] : []),
-              ])}
+              {FRONT.flatMap(head2)}
               <th style={{ ...th, background: WIDE_COLORS.deal, fontWeight: 400, borderLeft: '2px solid #fff' }}>件数</th>
+              {BACK.flatMap(head2)}
             </tr>
           </thead>
           <tbody>
@@ -544,6 +554,10 @@ function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
     ['マッチング', 'match', 'done'],
   ];
   const ITEMS = isCl ? ALL_ITEMS.filter((it) => it[1] !== 'toss' && it[1] !== 'pre') : ALL_ITEMS;
+  // クローザーは リスケ・前連失注・取次不可 を残訪問の後ろへ(要望)
+  const isLostItem = (it: (typeof ITEMS)[number]) => isCl && (it[1] === 'resch' || it[1] === 'zen' || it[1] === 'nt');
+  const FRONT = ITEMS.filter((it) => !isLostItem(it));
+  const BACK = ITEMS.filter(isLostItem);
   // 電気は トスアップ・前確OK だけ数える(リスケ以降は訪問・オンラインのみ)
   const val = (s: RoleStats, k: (typeof ITEMS)[number][1], i: number): number | null => {
     if (k === 'toss') return s.toss ? s.toss[i] : null;
@@ -571,12 +585,17 @@ function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
       >
         {label}
       </td>
-      {ITEMS.map((it) => (
+      {FRONT.map((it) => (
         <td key={it[0]} style={td}>
           {cell(s, it, kind)}
         </td>
       ))}
       <td style={{ ...td, fontWeight: 900, fontSize: 14 }}>{kind <= 1 ? s.remain : '-'}</td>
+      {BACK.map((it) => (
+        <td key={it[0]} style={td}>
+          {cell(s, it, kind)}
+        </td>
+      ))}
     </tr>
   );
   const opened = rows.find((r) => r.userId === openId);
@@ -599,12 +618,17 @@ function RoleSummaryPhone({ rows, mode }: { rows: SumRow[]; mode: SumMode }) {
           <thead>
             <tr>
               <th style={{ ...th, position: 'sticky', left: 0, zIndex: 2, textAlign: 'left' }}>{mode === 'cl' ? 'CL' : mode === 'pre' ? '前確' : 'AP'}</th>
-              {ITEMS.map((it) => (
+              {FRONT.map((it) => (
                 <th key={it[0]} style={th}>
                   {it[0]}
                 </th>
               ))}
               <th style={th}>残訪問</th>
+              {BACK.map((it) => (
+                <th key={it[0]} style={th}>
+                  {it[0]}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
