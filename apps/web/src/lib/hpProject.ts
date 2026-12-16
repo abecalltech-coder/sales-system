@@ -71,7 +71,7 @@ export function parseCollected(text: string, fields: HpField[]): { found: Record
 
 /** 振り分けた内容の「店舗名」の項目から店名を取り出す(1行目、フリガナなどの括弧より前) */
 export function shopNameFromFound(found: Record<string, string>, fields: HpField[]): string {
-  const f = fields.find((x) => /店舗名|店名|屋号|会社名|法人名/.test(x.label) && (found[x.key] ?? '').trim());
+  const f = fields.find((x) => /店舗名|店名|屋号|会社名|法人名|サロン名|事務所名/.test(x.label) && (found[x.key] ?? '').trim());
   if (!f) return '';
   const first = found[f.key].split('\n')[0].trim();
   const name = first.replace(/\s*[（(].*$/, '').trim();

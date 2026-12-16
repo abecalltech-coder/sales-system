@@ -174,7 +174,7 @@ export interface MockContent {
   info: { label: string; value: string }[];
   kodawari: string[];
 }
-const SKIP = /事例番号|デザイン|店名|店舗名|屋号|会社名|写真|画像|ロゴ/;
+const SKIP = /事例番号|デザイン|店名|店舗名|屋号|会社名|サロン名|事務所名|写真|画像|ロゴ/;
 const TAGLINE = /キャッチ|コピー|ひとこと|一言|スローガン/;
 const ABOUT = /コンセプト|紹介|想い|思い|こだわり|特徴|強み|あいさつ|挨拶|店主|代表|メッセージ|サービス内容/;
 const INFO = /営業時間|定休|住所|所在地|アクセス|電話|TEL|予約|席数|駐車|支払|SNS|Instagram|LINE|URL|最寄|料金|価格|対応|エリア/i;
