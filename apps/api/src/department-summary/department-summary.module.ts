@@ -218,11 +218,22 @@ class DepartmentSummaryService {
       // 前確OK=アポ実績のAP(CLはCL)が本人のアポ詳細(前確者サマリーと同じ計算。要望)
       const preRs = apposRs;
       const rs = statsFor(isCl ? null : myTosses, preRs, apposRs, etMine);
+      // CLサマリー用(要望: アポ実績・ET実績のCL列に名前が入っていれば拾う)。CL役職でないアカウントを選んだ場合も必ずCL列で数える。
+      // CL列は「阿部航大」でも「阿部」(名字だけ)でも拾う(名字がほかの人と重なるときはフルネームだけ)
+      const family = (u.name ?? '').trim().split(/\s+/)[0] ? norm((u.name ?? '').trim().split(/\s+/)[0]) : '';
+      const familyUnique = !!family && family !== name && users.filter((x) => norm((x.name ?? '').trim().split(/\s+/)[0]) === family).length === 1;
+      const isMeCl = (v: string | null | undefined) => {
+        const k = norm(v);
+        return !!k && !!name && (k === name || (familyUnique && k === family));
+      };
+      const clAppos = !name ? [] : appointments.filter((a) => isMeCl(st(a.closerStatusId)?.displayName));
+      const clRs = statsFor(null, clAppos, clAppos, !name ? [] : etValues.filter((v) => isMeCl(v['CL'])));
       return {
         userId: u.id,
         name: u.name,
         roles,
         rs,
+        clRs,
         departmentId: u.departmentId,
         workHours: h,
         calls: c,

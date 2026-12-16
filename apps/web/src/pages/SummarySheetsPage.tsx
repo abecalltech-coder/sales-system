@@ -29,6 +29,7 @@ interface RoleStats {
 
 interface Row {
   rs: RoleStats;
+  clRs?: RoleStats;
   userId: string;
   name: string;
   roles: string[];
@@ -205,7 +206,7 @@ export function SummarySheetsPage() {
 
             <SummarySection title="■CLサマリー(クローザー)">
               <PickButton title="クローザーの該当者の選択" accounts={accounts} selected={clIds} onConfirm={setClPick} />
-              <RoleSummaryTable rows={clRows} mode="cl" />
+              <RoleSummaryTable rows={clRows.map((r) => ({ userId: r.userId, name: r.name, rs: r.clRs ?? r.rs }))} mode="cl" />
             </SummarySection>
 
             {apDepartments.length === 0 && (
