@@ -173,7 +173,8 @@ export function TopSummaryPage() {
 
   const pct = (n: number, budget: number | null) => (budget && budget > 0 ? `${((n / budget) * 100).toFixed(1)}%` : '');
   const td = (extra?: React.CSSProperties): React.CSSProperties => ({ padding: '10px 6px', borderBottom: '1px solid var(--color-border)', textAlign: 'center', fontSize: NUM_SIZE, ...extra });
-  const th = (extra?: React.CSSProperties): React.CSSProperties => ({ background: '#073763', color: '#fff', padding: '7px 6px', textAlign: 'center', whiteSpace: 'nowrap', fontSize: 12, fontWeight: 500, ...extra });
+  // 見出しは塗りつぶさない白地(濃紺・黄色の塗りつぶしはやめた・シンプルに=要望)。MC・ET・重説OKだけ項目の色の文字+下線
+  const th = (extra?: React.CSSProperties): React.CSSProperties => ({ background: 'var(--color-surface)', color: 'var(--color-text-muted)', padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap', fontSize: 12, fontWeight: 500, borderBottom: '1px solid var(--color-border)', ...extra });
 
   return (
     <AppLayout>
@@ -188,20 +189,20 @@ export function TopSummaryPage() {
           <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 880, fontVariantNumeric: 'tabular-nums' }}>
             <thead>
               <tr>
-                <th rowSpan={2} style={th({ textAlign: 'left', paddingLeft: 14 })}>部署名</th>
+                <th rowSpan={2} style={th({ textAlign: 'left', paddingLeft: 14, color: 'var(--color-text)' })}>部署名</th>
                 {ITEMS.map((it) => (
-                  <th key={it.key} colSpan={3} style={th({ borderLeft: '1px solid rgba(255,255,255,.35)', borderBottom: `3px solid ${it.color}` })}>
+                  <th key={it.key} colSpan={3} style={th({ color: it.color, fontSize: 14, fontWeight: 600, borderBottom: `2px solid ${it.color}` })}>
                     {it.label}
                   </th>
                 ))}
                 {['席数', '席生産', 'デジ着'].map((h) => (
-                  <th key={h} rowSpan={2} style={th({ borderLeft: h === '席数' ? '1px solid rgba(255,255,255,.35)' : undefined })}>{h}</th>
+                  <th key={h} rowSpan={2} style={th()}>{h}</th>
                 ))}
               </tr>
               <tr>
                 {ITEMS.map((it) =>
                   ['予算', '実績', '進捗'].map((h, i) => (
-                    <th key={`${it.key}${h}`} style={th({ borderLeft: i === 0 ? '1px solid rgba(255,255,255,.35)' : undefined, fontWeight: 400, fontSize: 11 })}>{h}</th>
+                    <th key={`${it.key}${h}`} style={th({ fontWeight: 400, fontSize: 11 })}>{h}</th>
                   )),
                 )}
               </tr>
@@ -209,7 +210,8 @@ export function TopSummaryPage() {
             <tbody>
               {lines.map((l) => {
                 const all = l.label === '直販ALL';
-                const rowBg = all ? { background: '#ffff00', fontWeight: 600 } : undefined;
+                // 直販ALLは塗りつぶさず、上の太い線で区切る(黄色の塗りつぶしはやめた・シンプルに=要望)
+                const rowBg = all ? { fontWeight: 600, borderTop: '2px solid var(--color-text)' } : undefined;
                 return (
                   <tr key={l.label} style={rowBg}>
                     <td style={td({ textAlign: 'left', paddingLeft: 14, fontWeight: 600 })}>{l.label}</td>
@@ -217,7 +219,7 @@ export function TopSummaryPage() {
                       const draftKey = `${l.label}:${it.key}`;
                       const budget = l.budget[it.key];
                       return [
-                        <td key={`${it.key}b`} style={td({ borderLeft: LEFT })}>
+                        <td key={`${it.key}b`} style={td()}>
                           {all ? (
                             budget ?? ''
                           ) : (
@@ -238,7 +240,7 @@ export function TopSummaryPage() {
                         <td key={`${it.key}p`} style={td({ color: all ? undefined : it.color, fontWeight: 600 })}>{pct(l.count[it.key], budget)}</td>,
                       ];
                     })}
-                    <td style={td({ borderLeft: LEFT })}>{l.seats > 0 ? l.seats.toFixed(1) : ''}</td>
+                    <td style={td()}>{l.seats > 0 ? l.seats.toFixed(1) : ''}</td>
                     <td style={td()}>{l.seats > 0 ? (l.count.et / l.seats).toFixed(2) : ''}</td>
                     <td style={td()}>{l.workdays > 0 ? Math.round((l.count.et / l.workdays) * BASE_DAYS) : ''}</td>
                   </tr>
