@@ -10,7 +10,6 @@ import { ET_COLUMNS, etWidth } from '../../lib/etColumns';
 import { usePeriodMonth } from '../../lib/usePeriodMonth';
 import { useBatchedRowSave } from '../../lib/useBatchedRowSave';
 import { EtImportModal } from './EtImportModal';
-import { EtSummary } from './EtSummary';
 
 export interface EtRow {
   id: string;
@@ -111,8 +110,6 @@ export function ContractsListPage() {
             </button>
           </div>
         </div>
-
-        <EtSummary />
 
         {error && <p style={{ color: 'var(--color-danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>

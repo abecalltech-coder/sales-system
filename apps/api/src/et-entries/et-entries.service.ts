@@ -80,6 +80,24 @@ export class EtEntriesService implements OnApplicationBootstrap {
   }
 
   /**
+   * トップ画面の集計用(要望: 全員が見られる)。行の中身は返さず、数えるのに要る項目だけ。
+   * 案件管理の閲覧権限が無い人でもトップ画面の数字が出るように、権限判定の無い専用の口にする。
+   */
+  async summaryRows(periodMonth: string) {
+    const items = await this.prisma.etEntry.findMany({
+      where: { periodMonth, deletedAt: null },
+      select: { id: true, values: true },
+    });
+    return {
+      items: items.map((r) => {
+        const v = (r.values ?? {}) as Record<string, unknown>;
+        const pick = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
+        return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日') };
+      }),
+    };
+  }
+
+  /**
    * ET実績の解約金補填(既契約+CB)に金額がある行を、CB管理の案件にする(要望)。
    * 同じ案件名(店舗名)は1行にまとめ、CB金額は合計、備考に内訳(いくらが×何個。料金が別なら別の行で×1)を出す。
    * 1店舗1案件(sourceKey=et:<月>:<店舗名>)。すでにある案件は人が直した値を残し、CB金額と自動の内訳だけ合わせる。

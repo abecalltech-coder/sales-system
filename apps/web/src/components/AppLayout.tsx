@@ -8,7 +8,6 @@ installNativeCopyLogger();
 import { useRealtimeSync } from '../lib/useRealtimeSync';
 import { useMe } from '../hooks/useApi';
 import { useTasks } from '../lib/tasks';
-import { rememberLastPath } from '../lib/navTabs';
 import { NotificationMenu } from './NotificationMenu';
 import { AccountBar } from './AccountBar';
 import { useChatUnread } from '../hooks/useChat';
@@ -62,6 +61,8 @@ const NAV_GENRES: NavGenre[] = [
   },
 ];
 
+/** 一番上に固定するトップ画面(要望: アプリを開いたら常にこの画面。全員が見られる) */
+const HOME_NAV: NavItem = { to: '/home', label: 'トップ', icon: 'home' };
 /** 一番上に固定するタスク(要望: スマホは今の通知タブの場所) */
 const TASKS_NAV: NavItem = { to: '/tasks', label: 'タスク', icon: 'task' };
 /** ジャンルに入れず独立して並べるタブ(要望: チャット・ノート・稼働ルール) */
@@ -94,7 +95,7 @@ const OPEN_GENRES_KEY = 'nav.openGenres';
 /** チャット等は全員で使うため、役職ごとのタブ表示設定に関わらず常に表示する */
 // 申込情報/明細は役職ごとのタブ表示で出し入れする(要望: 見える権限を役職ごとに設定)
 // 稼働ルールは全員が閲覧できる(要望。編集はユーザー管理の役職ごとの設定)
-const ALWAYS_VISIBLE = new Set(['/chat', '/tasks', '/memos', '/work-rules', '/admin/integrations']);
+const ALWAYS_VISIBLE = new Set(['/home', '/chat', '/tasks', '/memos', '/work-rules', '/admin/integrations']);
 
 /** チャットの未読数バッジ */
 function ChatUnreadBadge({ floating }: { floating?: boolean }) {
@@ -294,6 +295,7 @@ function PhoneBottomNav({ genres, standalone, adminItems }: { genres: NavGenre[]
         }}
       >
         <div ref={scrollRef} className="phone-nav-scroll" style={{ flex: 1, minWidth: 0, display: 'flex', overflowX: 'auto', padding: '0 4px' }}>
+          <PhoneTabLink item={HOME_NAV} />
           {genres.map((g) => {
             const active = pathIn(pathname, g.items);
             return (
@@ -430,10 +432,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       /* 保存できない端末では毎回閉じた状態から */
     }
   }, [openGenres]);
-  // 今開いている画面を覚える(要望: アプリを開いたとき、前回開いていた画面を最初に出す)
-  useEffect(() => {
-    rememberLastPath(pathname);
-  }, [pathname]);
 
   if (isPhone) {
     return (
@@ -549,8 +547,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        {/* 一番上に固定: タスク */}
-        <div style={{ marginBottom: 8 }}>{renderNavItem(TASKS_NAV, collapsed)}</div>
+        {/* 一番上に固定: トップ・タスク */}
+        <div style={{ marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {renderNavItem(HOME_NAV, collapsed)}
+          {renderNavItem(TASKS_NAV, collapsed)}
+        </div>
 
         {/* 大ジャンル(押すと中のタブが開閉する) */}
         {genres.map((g) => {

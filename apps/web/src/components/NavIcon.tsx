@@ -27,9 +27,16 @@ export type IconName =
   | 'grid'
   | 'yen'
   | 'script'
-  | 'phone';
+  | 'phone'
+  | 'home';
 
 const PATHS: Record<IconName, JSX.Element> = {
+  home: (
+    <>
+      <path d="M3 11l9-8 9 8" />
+      <path d="M5 10v10h5v-6h4v6h5V10" />
+    </>
+  ),
   chart: (
     <>
       <path d="M3 3v18h18" />

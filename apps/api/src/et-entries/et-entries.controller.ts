@@ -32,6 +32,12 @@ class UpdateDto {
 export class EtEntriesController {
   constructor(private readonly service: EtEntriesService) {}
 
+  /** トップ画面の集計用(全員が見られる。行の中身は返さない) */
+  @Get('summary')
+  summary(@Query() q: MonthQuery) {
+    return this.service.summaryRows(q.periodMonth);
+  }
+
   @RequirePermissions({ resource: 'deal', action: 'view' })
   @Get()
   list(@Query() q: MonthQuery) {

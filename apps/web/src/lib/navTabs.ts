@@ -38,32 +38,13 @@ export function isNavTabAllowed(path: string, visibleTabs: string[] | null | und
   return visibleTabs.includes(path);
 }
 
-/** 一覧に無くても最初に開いてよい画面(全員が使うタブ) */
-const FREE_PATHS = ['/tasks', '/chat', '/memos', '/work-rules'];
-const LAST_PATH_KEY = 'nav.lastPath';
-
-/** 今開いている画面を覚える(要望: アプリを開いたとき、前回開いていた画面を最初に出す) */
-export function rememberLastPath(pathname: string): void {
-  const top = pathname.startsWith('/chat') ? '/chat' : pathname;
-  if (!ALL_NAV_TABS.some((t) => t.key === top) && !FREE_PATHS.includes(top)) return;
-  if (top.startsWith('/admin/')) return;
-  try {
-    localStorage.setItem(LAST_PATH_KEY, top);
-  } catch {
-    /* 保存できない端末ではタスクから始める */
-  }
-}
+/** タブ表示の設定に関係なく、全員が見られる画面(トップ・タスクなど) */
+export const TOP_PATH = '/home';
 
 /**
- * ログイン直後・「/」で開く画面(要望: 前回開いていた画面、無ければタスクに統一)。
- * 前回の画面が今の役職のタブ表示で見られないときもタスク(タスクは全員が見られる)
+ * ログイン直後・「/」で開く画面(要望: アプリを開いたら常にトップ画面。全員が見られる)。
+ * 以前は前回開いていた画面を覚えていたが、毎回トップにするため覚えない。
  */
-export function landingPath(visibleTabs: string[] | null | undefined): string {
-  try {
-    const last = localStorage.getItem(LAST_PATH_KEY);
-    if (last && (FREE_PATHS.includes(last) || ALL_NAV_TABS.some((t) => t.key === last)) && isNavTabAllowed(last, visibleTabs)) return last;
-  } catch {
-    /* 読めない端末はタスク */
-  }
-  return '/tasks';
+export function landingPath(_visibleTabs?: string[] | null): string {
+  return TOP_PATH;
 }
