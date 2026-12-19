@@ -39,7 +39,8 @@ interface SummaryRow {
 
 /** 数字はすべて同じ大きさにそろえる(要望) */
 const NUM_SIZE = 15;
-const LEFT = '1px solid var(--color-border-strong)';
+/** グループの間のすき間の幅 */
+const SPACER = 14;
 
 /**
  * トップ画面(要望: ET実績の上にあった集計表をアプリのトップに。全員が見られる)。
@@ -186,22 +187,25 @@ export function TopSummaryPage() {
           </div>
         </div>
         <div style={{ overflowX: 'auto', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12 }}>
-          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 880, fontVariantNumeric: 'tabular-nums' }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 920, fontVariantNumeric: 'tabular-nums' }}>
             <thead>
               <tr>
-                <th rowSpan={2} style={th({ textAlign: 'left', paddingLeft: 14, color: 'var(--color-text)' })}>部署名</th>
-                {ITEMS.map((it) => (
-                  <th key={it.key} colSpan={3} style={th({ color: it.color, fontSize: 14, fontWeight: 600, borderBottom: `2px solid ${it.color}` })}>
-                    {it.label}
-                  </th>
-                ))}
+                {/* 左上の「部署名」の表示は無し(要望) */}
+                <th rowSpan={2} style={th({ borderBottom: 'none' })} />
+                {ITEMS.map((it, gi) => [
+                  // MC・ET・重説OKの3グループは、間をあけて見出しを色の札にして区切る(要望)
+                  <th key={it.key} colSpan={3} style={th({ borderBottom: 'none', padding: '8px 0 4px' })}>
+                    <span style={{ display: 'inline-block', width: '94%', padding: '5px 0', borderRadius: 999, background: it.soft, color: it.color, fontSize: 14, fontWeight: 600 }}>{it.label}</span>
+                  </th>,
+                  gi < ITEMS.length - 1 ? <th key={`${it.key}sp`} rowSpan={2} style={th({ borderBottom: 'none', width: SPACER, padding: 0 })} /> : null,
+                ])}
                 {['席数', '席生産', 'デジ着'].map((h) => (
                   <th key={h} rowSpan={2} style={th()}>{h}</th>
                 ))}
               </tr>
               <tr>
                 {ITEMS.map((it) =>
-                  ['予算', '実績', '進捗'].map((h, i) => (
+                  ['予算', '実績', '進捗'].map((h) => (
                     <th key={`${it.key}${h}`} style={th({ fontWeight: 400, fontSize: 11 })}>{h}</th>
                   )),
                 )}
@@ -215,7 +219,7 @@ export function TopSummaryPage() {
                 return (
                   <tr key={l.label} style={rowBg}>
                     <td style={td({ textAlign: 'left', paddingLeft: 14, fontWeight: 600 })}>{l.label}</td>
-                    {ITEMS.map((it) => {
+                    {ITEMS.map((it, gi) => {
                       const draftKey = `${l.label}:${it.key}`;
                       const budget = l.budget[it.key];
                       return [
@@ -238,6 +242,7 @@ export function TopSummaryPage() {
                         </td>,
                         <td key={`${it.key}a`} style={td({ fontWeight: 600 })}>{l.count[it.key]}</td>,
                         <td key={`${it.key}p`} style={td({ color: all ? undefined : it.color, fontWeight: 600 })}>{pct(l.count[it.key], budget)}</td>,
+                        gi < ITEMS.length - 1 ? <td key={`${it.key}sp`} style={{ width: SPACER, padding: 0, borderBottom: 'none' }} /> : null,
                       ];
                     })}
                     <td style={td()}>{l.seats > 0 ? l.seats.toFixed(1) : ''}</td>
