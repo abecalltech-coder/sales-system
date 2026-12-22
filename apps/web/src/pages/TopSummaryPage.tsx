@@ -35,7 +35,15 @@ interface SummaryRow {
   status: string;
   point: string;
   mcOk: string;
+  code: string;
 }
+
+/**
+ * コード別サマリー(要望): ET実績の「投入コード」で部署に振り分ける(部署の列ではなくコードで見る)。
+ * 値はGROUPSの並び(CH東/CH西/CT)の添字。英大小文字は区別しない。
+ */
+const CODE_GROUP: Record<string, number> = { LCP9TWIA: 0, LHWMKZYK: 1, L1MQ54HP: 2 };
+const CODE_LABELS = ['CH東', 'CH西', 'CT東'];
 
 /** 数字はすべて同じ大きさにそろえる(要望) */
 const NUM_SIZE = 15;
@@ -109,12 +117,13 @@ export function TopSummaryPage() {
     queryClient.invalidateQueries({ queryKey: ['personal-stats', 'story', id, periodMonth] });
   };
 
-  const lines = useMemo(() => {
+  const { lines, codeLines } = useMemo(() => {
+    const build = (mode: 'dept' | 'code') => {
     const groupOf = (v: unknown) => GROUPS.findIndex((g) => g.test(norm(v)));
     const sets = GROUPS.map(() => ({ mc: new Set<string>(), et: new Set<string>(), ok: new Set<string>() }));
     // 1行=1地点。同じ地点番号は1件、地点番号が無い行は行ごとに1件
     for (const r of etData?.items ?? []) {
-      const gi = groupOf(r.dept);
+      const gi = mode === 'code' ? (CODE_GROUP[norm(r.code)] ?? -1) : groupOf(r.dept);
       if (gi < 0) continue;
       const status = norm(r.status);
       const isEt = status === 'ET';
@@ -147,7 +156,7 @@ export function TopSummaryPage() {
           }).length
         : 0;
       return {
-        label: g.label,
+        label: mode === 'code' ? CODE_LABELS[i] : g.label,
         ids,
         count: { mc: sets[i].mc.size, et: sets[i].et.size, ok: sets[i].ok.size } as Record<ItemKey, number>,
         budget: { mc: budget('mb'), et: budget('eb'), ok: budget('ob') } as Record<ItemKey, number | null>,
@@ -169,6 +178,8 @@ export function TopSummaryPage() {
         workdays: Math.max(0, ...rows.map((r) => r.workdays)),
       },
     ];
+    };
+    return { lines: build('dept'), codeLines: build('code') };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [etData, periodMonth, deptIds, storyQ.map((q) => q.dataUpdatedAt).join(), deptQ.map((q) => q.dataUpdatedAt).join()]);
 
@@ -177,15 +188,8 @@ export function TopSummaryPage() {
   // 見出しは塗りつぶさない白地(濃紺・黄色の塗りつぶしはやめた・シンプルに=要望)。MC・ET・重説OKだけ項目の色の文字+下線
   const th = (extra?: React.CSSProperties): React.CSSProperties => ({ background: 'var(--color-surface)', color: 'var(--color-text-muted)', padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap', fontSize: 12, fontWeight: 500, borderBottom: '1px solid var(--color-border)', ...extra });
 
-  return (
-    <AppLayout>
-      <div className="page" style={{ maxWidth: 'none' }}>
-        <div className="page-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h1 className="page-title">トップ</h1>
-            <MonthSwitcher />
-          </div>
-        </div>
+  // 部署別・コード別の同じ表(行の集まりだけ違う)。予算は部署と共通のセルなので、どちらで直しても同じ
+  const renderTable = (ls: typeof lines) => (
         <div style={{ overflowX: 'auto', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 920, fontVariantNumeric: 'tabular-nums' }}>
             <thead>
@@ -212,7 +216,7 @@ export function TopSummaryPage() {
               </tr>
             </thead>
             <tbody>
-              {lines.map((l) => {
+              {ls.map((l) => {
                 const all = l.label === '直販ALL';
                 // 直販ALLは塗りつぶさず、上の太い線で区切る(黄色の塗りつぶしはやめた・シンプルに=要望)
                 const rowBg = all ? { fontWeight: 600, borderTop: '2px solid var(--color-text)' } : undefined;
@@ -254,8 +258,22 @@ export function TopSummaryPage() {
             </tbody>
           </table>
         </div>
+  );
+
+  return (
+    <AppLayout>
+      <div className="page" style={{ maxWidth: 'none' }}>
+        <div className="page-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 className="page-title">トップ</h1>
+            <MonthSwitcher />
+          </div>
+        </div>
+        {renderTable(lines)}
+        <h2 style={{ fontSize: 15, fontWeight: 600, margin: '22px 0 8px' }}>コード別サマリー</h2>
+        {renderTable(codeLines)}
         <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '8px 0 0', lineHeight: 1.7 }}>
-          ET実績を地点番号ごとに数えています(MC=MCOK日が入っている地点、ET=進捗がET、重説OK=進捗がET+成約)。予算の数字を押すと入力できます。進捗は実績÷予算(22日稼働が100%)です。
+          上はET実績の「部署」列、下のコード別は「投入コード」(LCP9twIa=CH東/LHwmKZYk=CH西/L1mq54Hp=CT東)で分けて、ET実績を地点番号ごとに数えています(MC=MCOK日が入っている地点、ET=進捗がET、重説OK=進捗がET+成約)。予算の数字を押すと入力できます。進捗は実績÷予算(22日稼働が100%)です。
         </p>
       </div>
     </AppLayout>

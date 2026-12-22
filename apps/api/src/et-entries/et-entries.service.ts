@@ -92,7 +92,7 @@ export class EtEntriesService implements OnApplicationBootstrap {
       items: items.map((r) => {
         const v = (r.values ?? {}) as Record<string, unknown>;
         const pick = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
-        return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日') };
+        return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日'), code: pick('投入コード') };
       }),
     };
   }
