@@ -48,6 +48,13 @@ const fmtYen = (n: number | null) => (n == null ? '' : `${n.toLocaleString('ja-J
  * 項目は案件名・申込番号・区分・成約日・MC日・CB金額・ステータス・備考(金額内訳)で、すべて任意。
  * PC は一覧のセルをその場で直せる。携帯はカードを押すと編集画面。行の削除は右クリック(長押し)メニュー。
  */
+// 部署の絞り込み用の名寄せ(CH東・CH西など頭がCH→CH、頭がCT→CT。それ以外はそのまま)
+function deptGroup(name: string | null | undefined): string {
+  const t = (name ?? '').normalize('NFKC').trim();
+  const u = t.toUpperCase();
+  return u.startsWith('CH') ? 'CH' : u.startsWith('CT') ? 'CT' : t;
+}
+
 export function CbCasesPage() {
   const isPhone = useIsPhone();
   const queryClient = useQueryClient();
@@ -71,7 +78,7 @@ export function CbCasesPage() {
     const list = (data ?? []).filter(
       (r) =>
         (!statusFilter || (statusFilter === 'none' ? !r.status : r.status === statusFilter)) &&
-        (!deptFilter || (deptFilter === 'none' ? !r.department : r.department === deptFilter)) &&
+        (!deptFilter || (deptFilter === 'none' ? !r.department : deptGroup(r.department) === deptFilter)) &&
         (!closerFilter || (closerFilter === 'none' ? !r.closer : r.closer === closerFilter)) &&
         (!kw || r.caseName.toLowerCase().includes(kw) || r.applicationNo.toLowerCase().includes(kw) || r.memo.toLowerCase().includes(kw)),
     );
@@ -79,7 +86,8 @@ export function CbCasesPage() {
     return [...list.filter((r) => r.status !== '申請済み'), ...list.filter((r) => r.status === '申請済み')];
   }, [data, keyword, statusFilter, deptFilter, closerFilter]);
   // 部署の絞り込みの選択肢(マスタ+いま入っている名前。要望: 部署ごとにも絞れるように)
-  const deptChoices = useMemo(() => [...new Set([...deptNames, ...(data ?? []).map((r) => r.department).filter((d): d is string => !!d)])], [deptNames, data]);
+  // 後ろの文字が違っても CH〜は「CH」、CT〜は「CT」に統一(要望)
+  const deptChoices = useMemo(() => [...new Set([...deptNames, ...(data ?? []).map((r) => r.department).filter((d): d is string => !!d)].map(deptGroup))], [deptNames, data]);
   // CL名の絞り込みの選択肢(マスタ+いま入っている名前)
   const closerChoices = useMemo(() => [...new Set([...closerNames, ...(data ?? []).map((r) => r.closer).filter((c): c is string => !!c)])], [closerNames, data]);
   const totalAmount = rows.reduce((a, r) => a + (r.cbAmount ?? 0), 0);
