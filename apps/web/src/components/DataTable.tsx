@@ -775,7 +775,12 @@ function DataTableGrid<T>({
     if (scrollRafRef.current != null) return;
     scrollRafRef.current = requestAnimationFrame(() => {
       scrollRafRef.current = null;
-      setScrollTop(gridRef.current?.scrollTop ?? 0);
+      // 4行ぶんの区切りでしか状態を変えない(要望: 携帯の表でスクロール中だけ重い)。
+      // 1フレームごとに表全体を再描画していたのを、描画範囲が変わるときだけにする
+      const top = gridRef.current?.scrollTop ?? 0;
+      const step = ROW_HEIGHT * 4;
+      const bucket = Math.floor(top / step) * step;
+      setScrollTop((cur) => (cur === bucket ? cur : bucket));
     });
   };
 
