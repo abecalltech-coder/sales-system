@@ -55,6 +55,7 @@ export function CbCasesPage() {
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [closerFilter, setCloserFilter] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const { data: deptMaster } = useStatuses('DEPARTMENT_BRANCH');
   const { data: closerMaster } = useStatuses('APPOINTMENT_CLOSER');
   const deptNames = (deptMaster ?? []).map((d) => d.displayName);
@@ -70,12 +71,15 @@ export function CbCasesPage() {
     const list = (data ?? []).filter(
       (r) =>
         (!statusFilter || (statusFilter === 'none' ? !r.status : r.status === statusFilter)) &&
+        (!deptFilter || (deptFilter === 'none' ? !r.department : r.department === deptFilter)) &&
         (!closerFilter || (closerFilter === 'none' ? !r.closer : r.closer === closerFilter)) &&
         (!kw || r.caseName.toLowerCase().includes(kw) || r.applicationNo.toLowerCase().includes(kw) || r.memo.toLowerCase().includes(kw)),
     );
     // 申請済みの案件は一番下(要望)。それ以外は今までの並び
     return [...list.filter((r) => r.status !== '申請済み'), ...list.filter((r) => r.status === '申請済み')];
-  }, [data, keyword, statusFilter, closerFilter]);
+  }, [data, keyword, statusFilter, deptFilter, closerFilter]);
+  // 部署の絞り込みの選択肢(マスタ+いま入っている名前。要望: 部署ごとにも絞れるように)
+  const deptChoices = useMemo(() => [...new Set([...deptNames, ...(data ?? []).map((r) => r.department).filter((d): d is string => !!d)])], [deptNames, data]);
   // CL名の絞り込みの選択肢(マスタ+いま入っている名前)
   const closerChoices = useMemo(() => [...new Set([...closerNames, ...(data ?? []).map((r) => r.closer).filter((c): c is string => !!c)])], [closerNames, data]);
   const totalAmount = rows.reduce((a, r) => a + (r.cbAmount ?? 0), 0);
@@ -222,6 +226,15 @@ export function CbCasesPage() {
             {CB_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {s}
+              </option>
+            ))}
+            <option value="none">未設定</option>
+          </select>
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
+            <option value="">部署: すべて</option>
+            {deptChoices.map((d) => (
+              <option key={d} value={d}>
+                {d}
               </option>
             ))}
             <option value="none">未設定</option>
