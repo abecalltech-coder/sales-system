@@ -160,6 +160,10 @@ export function useRealtimeSync() {
     const handleWorkRules = () =>
       queryClient.invalidateQueries({ queryKey: ["work-rules"] });
     s.on("work-rules.updated", handleWorkRules);
+    // 座席表(全員で共有)
+    const handleSeatChart = () =>
+      queryClient.invalidateQueries({ queryKey: ["seat-chart"] });
+    s.on("seat-chart.updated", handleSeatChart);
     // クローズ報告の項目設定(マスタ管理)
     const handleCloseConfig = () =>
       queryClient.invalidateQueries({ queryKey: ["close-report-config"] });
@@ -194,6 +198,7 @@ export function useRealtimeSync() {
       window.removeEventListener("online", refreshTasks);
       window.removeEventListener("pageshow", refreshTasks);
       s.off("work-rules.updated", handleWorkRules);
+      s.off("seat-chart.updated", handleSeatChart);
       s.off("close-report-config.updated", handleCloseConfig);
       s.off("cb-cases.updated", handleCbCases);
       s.off("hp-projects.updated", handleHpProjects);

@@ -673,3 +673,30 @@ main button {
 .phone-pick:hover {
   background: var(--color-primary-soft) !important;
 }
+
+/* ===== 座席表(管理 › 座席表。机と椅子の見た目) ===== */
+.seat-floor { position: relative; border-radius: 12px; background: var(--color-sunken); border: 1px solid var(--color-border); }
+.seat-floor.editing { outline: 1.5px dashed var(--color-primary-border); outline-offset: -1.5px; }
+.seat-blk { position: absolute; }
+.seat-isl { display: grid; gap: 5px 3px; padding: 0 10px; }
+.seat-cell { height: 34px; position: relative; display: flex; align-items: center; justify-content: center; font-size: 11px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
+.seat-cell.head { height: 28px; margin-bottom: 2px; background: var(--color-subtle); font-weight: 700; }
+.seat-cell::before { content: ''; position: absolute; top: 8px; width: 7px; height: 16px; border: 1px solid var(--color-border-strong); background: var(--color-sunken); }
+.seat-cell.l::before { left: -11px; border-radius: 5px 0 0 5px; }
+.seat-cell.r::before { right: -11px; border-radius: 0 5px 5px 0; }
+.seat-cell.head::before { display: none; }
+.seat-cell.occ { background: var(--color-primary-soft); border-color: var(--color-primary-border); }
+.seat-cell.occ::before { background: var(--color-primary-soft); border-color: var(--color-primary-border); }
+.seat-cell.over { outline: 2px solid var(--color-primary); outline-offset: -2px; z-index: 2; }
+.seat-ph { color: var(--color-text-faint); font-weight: 400; }
+.seat-name { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; padding: 3px 4px; border-radius: 6px; white-space: nowrap; max-width: 56px; overflow: hidden; text-overflow: ellipsis; color: var(--color-primary); font-weight: 700; }
+.seat-x { position: absolute; top: 1px; right: 2px; width: 14px; height: 14px; padding: 0; border: 0; background: transparent; color: var(--color-text-faint); font-size: 11px; line-height: 1; cursor: pointer; }
+.seat-room { position: absolute; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--color-text-muted); border: 1.5px dashed var(--color-border-strong); border-radius: 10px; }
+.seat-ctl { position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--color-border-strong); background: var(--color-surface); padding: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; z-index: 3; }
+.seat-ctl.mv { top: -11px; left: -11px; cursor: move; touch-action: none; color: var(--color-primary); }
+.seat-ctl.dl { top: -11px; right: -11px; cursor: pointer; color: var(--color-danger); }
+.editing .seat-blk, .editing .seat-room { outline: 1px dashed var(--color-primary-border); outline-offset: 3px; }
+.seat-pool { display: flex; flex-wrap: wrap; gap: 6px; min-height: 44px; padding: 10px; border: 1px dashed var(--color-border-strong); border-radius: 12px; background: var(--color-surface); }
+.seat-pool.over { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.seat-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--color-primary-soft); color: var(--color-primary); border: 1px solid var(--color-primary-border); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.seat-ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -120%); font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--color-primary); color: var(--color-surface); }

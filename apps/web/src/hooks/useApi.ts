@@ -33,6 +33,7 @@ export interface RoleItem {
   taskView: string[];
   canEditWorkRules: boolean;
   canEditTalkScripts: boolean;
+  canEditSeatChart: boolean;
 }
 
 export function useRoles() {

@@ -77,6 +77,12 @@ const STANDALONE_NAV: NavItem[] = [
  */
 const INTEGRATIONS_NAV: NavItem = { to: '/admin/integrations', label: '外部アプリ連携', icon: 'link' };
 
+/**
+ * 座席表(管理の中)。閲覧と名前入れは全員なので、管理者は「管理」の中、それ以外は独立タブ(スマホは「設定」の中)に出す
+ * (タブ表示の設定の対象外=ALWAYS_VISIBLE)
+ */
+const SEAT_NAV: NavItem = { to: '/seat-chart', label: '座席表', icon: 'grid' };
+
 const ADMIN_NAV_GROUP: NavGroup = {
   title: '管理',
   items: [
@@ -95,7 +101,7 @@ const OPEN_GENRES_KEY = 'nav.openGenres';
 /** チャット等は全員で使うため、役職ごとのタブ表示設定に関わらず常に表示する */
 // 申込情報/明細は役職ごとのタブ表示で出し入れする(要望: 見える権限を役職ごとに設定)
 // 稼働ルールは全員が閲覧できる(要望。編集はユーザー管理の役職ごとの設定)
-const ALWAYS_VISIBLE = new Set(['/home', '/chat', '/tasks', '/memos', '/work-rules', '/admin/integrations']);
+const ALWAYS_VISIBLE = new Set(['/home', '/chat', '/tasks', '/memos', '/work-rules', '/admin/integrations', '/seat-chart']);
 
 /** チャットの未読数バッジ */
 function ChatUnreadBadge({ floating }: { floating?: boolean }) {
@@ -409,8 +415,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isTabVisible = (to: string) => ALWAYS_VISIBLE.has(to) || !visibleTabs || visibleTabs.includes(to);
   // 中のタブが全部非表示のジャンルは出さない
   const genres = NAV_GENRES.map((g) => ({ ...g, items: g.items.filter((i) => isTabVisible(i.to)) })).filter((g) => g.items.length > 0);
-  const standalone = [...STANDALONE_NAV, INTEGRATIONS_NAV].filter((i) => isTabVisible(i.to));
-  const adminItems = isAdmin ? ADMIN_NAV_GROUP.items.filter((i) => isTabVisible(i.to)) : [];
+  const standalone = [...STANDALONE_NAV, INTEGRATIONS_NAV, ...(isAdmin ? [] : [SEAT_NAV])].filter((i) => isTabVisible(i.to));
+  const adminItems = isAdmin ? [...ADMIN_NAV_GROUP.items, SEAT_NAV].filter((i) => isTabVisible(i.to)) : [];
 
   // 開いているジャンル(PC)。今の画面のジャンルは自動で開く
   const [openGenres, setOpenGenres] = useState<string[]>(() => {
@@ -443,8 +449,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
         {/* スマホ: 外部アプリ連携は下メニューの独立タブではなく「設定」の中(管理者以外にも「設定」を出す) */}
         <PhoneBottomNav
           genres={genres}
-          standalone={standalone.filter((i) => i.to !== INTEGRATIONS_NAV.to)}
-          adminItems={[...adminItems, INTEGRATIONS_NAV]}
+          standalone={standalone.filter((i) => i.to !== INTEGRATIONS_NAV.to && i.to !== SEAT_NAV.to)}
+          adminItems={[...adminItems, INTEGRATIONS_NAV, ...(isAdmin ? [] : [SEAT_NAV])]}
         />
       </div>
     );

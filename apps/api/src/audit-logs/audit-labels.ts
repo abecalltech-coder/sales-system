@@ -138,6 +138,7 @@ export const FIELD_LABELS: Record<string, string> = {
   visibleTabs: '表示タブ',
   canEditWorkRules: '稼働ルールの編集',
   canEditTalkScripts: 'トークスクリプトの編集',
+  canEditSeatChart: '座席表の編集',
   talkRank: 'APランク',
   ranks: '使うランク',
   outIds: '出やすいアウト',

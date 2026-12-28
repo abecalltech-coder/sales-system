@@ -173,6 +173,7 @@ model Role {
   // 稼働ルールの作成・編集・削除ができるか(ユーザー管理で編集)。閲覧は全員。管理者は常に可
   canEditWorkRules Boolean @default(false)
   canEditTalkScripts Boolean @default(false) // トークスクリプトの作成・編集・削除を許可するか
+  canEditSeatChart Boolean @default(false) // 座席表のボックス(席・部屋)の追加・移動・削除を許可するか(名前を入れるのは全員。管理者は常に可)
   permissions Permission[]
   users       UserRole[]
 }
@@ -238,6 +239,13 @@ model AuditLog {
 model SystemSetting {
   key   String @id
   value Json
+}
+
+// 座席表(管理 › 座席表)。席ごとの着席(1人1席=userId はユニーク)。ボックスの配置は SystemSetting `seatChartLayout`
+model SeatAssignment {
+  seatKey   String   @id // "<ボックスID>:h"(責任者席) / "<ボックスID>:<0始まりの席番号>"
+  userId    String   @unique
+  updatedAt DateTime @updatedAt
 }
 
 // ============================================================

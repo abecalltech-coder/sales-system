@@ -456,6 +456,16 @@ function TabVisibilitySettings() {
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : '更新に失敗しました'),
   });
+  // 座席表のボックス(席・部屋)の編集権限(名前を入れるのは全員)
+  const seatChartMutation = useMutation({
+    mutationFn: (v: { id: string; canEditSeatChart: boolean }) => api.patch(`/roles/${v.id}`, { canEditSeatChart: v.canEditSeatChart }),
+    onSuccess: () => {
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ['roles'] });
+      queryClient.invalidateQueries({ queryKey: ['seat-chart'] });
+    },
+    onError: (e) => setError(e instanceof ApiError ? e.message : '更新に失敗しました'),
+  });
   const isAdminRole = (role: RoleItem) => role.code === 'SUPER_ADMIN' || role.code === 'ADMIN';
 
   return (
@@ -512,6 +522,16 @@ function TabVisibilitySettings() {
                       checked={isAdminRole(role) || role.canEditTalkScripts}
                       disabled={isAdminRole(role) || talkScriptsMutation.isPending}
                       onChange={() => talkScriptsMutation.mutate({ id: role.id, canEditTalkScripts: !role.canEditTalkScripts })}
+                    />
+                    編集できる
+                  </label>
+                  <span style={{ fontWeight: 900, marginLeft: 8 }}>座席表(席・部屋の追加移動)</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={isAdminRole(role) || role.canEditSeatChart}
+                      disabled={isAdminRole(role) || seatChartMutation.isPending}
+                      onChange={() => seatChartMutation.mutate({ id: role.id, canEditSeatChart: !role.canEditSeatChart })}
                     />
                     編集できる
                   </label>

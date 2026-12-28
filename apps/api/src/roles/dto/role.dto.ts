@@ -23,4 +23,9 @@ export class UpdateRoleDto {
   @IsOptional()
   @IsBoolean()
   canEditTalkScripts?: boolean;
+
+  // 座席表のボックス(席・部屋)の追加・移動・削除を許可するか(名前を入れるのは全員)
+  @IsOptional()
+  @IsBoolean()
+  canEditSeatChart?: boolean;
 }
