@@ -13,6 +13,7 @@ export const ALL_NAV_TABS: NavTabDef[] = [
   { key: '/toss-cases', label: 'トス実績', group: '営業' },
   { key: '/appointments', label: 'アポ実績', group: '営業' },
   { key: '/contracts', label: 'ET実績', group: '営業' },
+  { key: '/matching', label: 'マッチング実績', group: '営業' },
   { key: '/close-reports', label: 'クローズ結果報告', group: '営業' },
   { key: '/cl-calendar', label: 'CLカレンダー', group: '営業' },
   { key: '/application-sheets', label: '申込情報/明細', group: '営業' },

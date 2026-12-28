@@ -1421,6 +1421,18 @@ model EtEntry {
   @@index([deletedAt])
 }
 
+// マッチング実績(要望): 毎日貼るCSV(契約1行=1地点)。貼るたびに全件入れ直す。契約コードが1行ごとに一意
+model MatchingCsvRow {
+  contractCode String   @id
+  applicationNo String  // 申込書番号(ET実績の申込番号と突き合わせる)
+  supplyPointNo String  @default("") // 供給地点特定番号
+  values       Json     @default("{}") // { "<CSV見出し(NFKC)>": string }
+  importedAt   DateTime @default(now())
+
+  @@index([applicationNo])
+  @@index([supplyPointNo])
+}
+
 // ノートのフォルダ(要望: ノートをフォルダで整理する)。自分専用
 model MemoFolder {
   id        String    @id @default(uuid())

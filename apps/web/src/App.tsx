@@ -4,6 +4,7 @@ import { TossCasesListPage } from './pages/toss-cases/TossCasesListPage';
 import { AppointmentsListPage } from './pages/appointments/AppointmentsListPage';
 import { CLCalendarPage } from './pages/CLCalendarPage';
 import { ContractsListPage } from './pages/contracts/ContractsListPage';
+import { MatchingPage } from './pages/matching/MatchingPage';
 import { DealsListPage } from './pages/deals/DealsListPage';
 import { UsersAdminPage } from './pages/admin/UsersAdminPage';
 import { OrganizationsAdminPage } from './pages/admin/OrganizationsAdminPage';
@@ -52,6 +53,7 @@ export function App() {
         <Route path="/appointments" element={protect(<AppointmentsListPage />)} />
         <Route path="/cl-calendar" element={protect(<CLCalendarPage />)} />
         <Route path="/contracts" element={protect(<ContractsListPage />)} />
+        <Route path="/matching" element={protect(<MatchingPage />)} />
         <Route path="/deals" element={protect(<DealsListPage />)} />
         <Route path="/home" element={protect(<TopSummaryPage />)} />
         <Route path="/dept-metrics" element={protect(<DeptMetricsPage />)} />

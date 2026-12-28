@@ -164,6 +164,8 @@ export function useRealtimeSync() {
     const handleSeatChart = () =>
       queryClient.invalidateQueries({ queryKey: ["seat-chart"] });
     s.on("seat-chart.updated", handleSeatChart);
+    const handleMatching = () => queryClient.invalidateQueries({ queryKey: ["matching"] });
+    s.on("matching.updated", handleMatching);
     // クローズ報告の項目設定(マスタ管理)
     const handleCloseConfig = () =>
       queryClient.invalidateQueries({ queryKey: ["close-report-config"] });
@@ -199,6 +201,7 @@ export function useRealtimeSync() {
       window.removeEventListener("pageshow", refreshTasks);
       s.off("work-rules.updated", handleWorkRules);
       s.off("seat-chart.updated", handleSeatChart);
+      s.off("matching.updated", handleMatching);
       s.off("close-report-config.updated", handleCloseConfig);
       s.off("cb-cases.updated", handleCbCases);
       s.off("hp-projects.updated", handleHpProjects);

@@ -35,6 +35,7 @@ import { PersonalStatsModule } from './personal-stats/personal-stats.module';
 import { MonthlyRolloverModule } from './monthly-rollover/monthly-rollover.module';
 import { DealsModule } from './deals/deals.module';
 import { EtEntriesModule } from './et-entries/et-entries.module';
+import { MatchingModule } from './matching/matching.module';
 import { CustomReportsModule } from './custom-reports/custom-reports.module';
 import { CellStylesModule } from './cell-styles/cell-styles.module';
 import { ChatModule } from './chat/chat.module';
@@ -85,6 +86,7 @@ import { TalkScriptsModule } from './talk-scripts/talk-scripts.module';
     MonthlyRolloverModule,
     DealsModule,
     EtEntriesModule,
+    MatchingModule,
     CustomReportsModule,
     CellStylesModule,
     ChatModule,

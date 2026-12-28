@@ -1,0 +1,165 @@
+import { BadRequestException, Body, Controller, Get, Injectable, Module, Post } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { IsArray, IsObject } from 'class-validator';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+
+/** 全角半角・空白の違いを吸収(CSVの「マッチングＯＫ日」と画面側の表記ゆれ対策) */
+export const nz = (v: unknown) => (typeof v === 'string' ? v.normalize('NFKC').replace(/\s+/g, '').trim() : '');
+/** "0000-00-00" や "-" は空と同じ */
+const dayOf = (v: unknown) => {
+  const t = nz(v);
+  return !t || /^0+([-/]0+)*$/.test(t) || t === '-' ? '' : t;
+};
+
+/** CSVから保存する見出し(これ以外は捨てる=大きなCSVでも軽く保つ) */
+export const KEEP_HEADERS = [
+  '契約コード', '申込書番号', '供給地点特定番号', '申込ステイタス', '申込日', 'マッチングOK日', 'スイッチング予定日',
+  '廃止申請日', '廃止申請NG日', 'マッチングエラー内容(廃止エラー)', '契約確認コール(結果)', '契約プラン名', '解約日', 'キャンセル日',
+];
+/** 見出しの比較用(括弧・全角半角の違いを無視) */
+const hkey = (h: string) => nz(h).replace(/[()（）]/g, '');
+const HEAD_BY_KEY = new Map(KEEP_HEADERS.map((h) => [hkey(h), h]));
+
+export type MatchState = 'error' | 'wait' | 'none' | 'done';
+export interface CsvLite {
+  contractCode: string;
+  applicationNo: string;
+  supplyPointNo: string;
+  values: Record<string, string>;
+}
+
+/** CSVの1行から状態を決める。マッチングOK日あり=済み / エラー内容あり=エラー / それ以外=待ち */
+export function stateOf(c: CsvLite): 'error' | 'wait' | 'done' {
+  if (dayOf(c.values['マッチングOK日'])) return 'done';
+  const err = nz(c.values['マッチングエラー内容(廃止エラー)']);
+  return err && err !== '-' ? 'error' : 'wait';
+}
+
+/** ET実績の1地点に対応するCSVの行を探す: EC番号=契約コード → 地点番号=供給地点特定番号 → 同じ申込番号が1行だけならその行。
+ *  同じ申込番号で複数行あり特定できないときは ambiguous(全体から状態を決める) */
+export function pickCsv(
+  et: Record<string, string>,
+  idx: { byCode: Map<string, CsvLite>; byPoint: Map<string, CsvLite>; byApp: Map<string, CsvLite[]> },
+): { rows: CsvLite[]; ambiguous: boolean } {
+  const ec = nz(et['EC番号']).toUpperCase();
+  const byCode = ec ? idx.byCode.get(ec) : undefined;
+  if (byCode) return { rows: [byCode], ambiguous: false };
+  const pt = nz(et['地点番号']);
+  const byPoint = pt ? idx.byPoint.get(pt) : undefined;
+  if (byPoint) return { rows: [byPoint], ambiguous: false };
+  const app = nz(et['申込番号']).toUpperCase();
+  const list = app ? idx.byApp.get(app) ?? [] : [];
+  return { rows: list, ambiguous: list.length > 1 };
+}
+
+/** 複数行から1つの状態(まとめて見るとき): 全部済み=済み / 1つでもエラー=エラー / それ以外=待ち */
+export function mergeState(rows: CsvLite[]): MatchState {
+  if (rows.length === 0) return 'none';
+  const ss = rows.map(stateOf);
+  if (ss.every((s) => s === 'done')) return 'done';
+  return ss.includes('error') ? 'error' : 'wait';
+}
+
+class ImportDto {
+  /** 見出しをキーにした行(画面でCSVを読んで送る) */
+  @IsArray() @IsObject({ each: true }) rows!: Record<string, unknown>[];
+}
+
+@Injectable()
+class MatchingService {
+  constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeService) {}
+
+  /** 毎日貼るCSV(要望: 毎回全件の入れ直し) */
+  async importCsv(rows: Record<string, unknown>[]) {
+    const out = new Map<string, CsvLite>();
+    for (const r of rows) {
+      const values: Record<string, string> = {};
+      for (const [k, v] of Object.entries(r)) {
+        const std = HEAD_BY_KEY.get(hkey(k));
+        if (std && typeof v === 'string') values[std] = v.trim();
+      }
+      const code = nz(values['契約コード']).toUpperCase();
+      if (!code) continue;
+      out.set(code, { contractCode: code, applicationNo: nz(values['申込書番号']).toUpperCase(), supplyPointNo: nz(values['供給地点特定番号']), values });
+    }
+    if (out.size === 0) throw new BadRequestException('契約コード・申込書番号の列が見つかりません。見出し行ごと貼ってください');
+    const data = [...out.values()].map((c) => ({ ...c, values: c.values as Prisma.InputJsonValue }));
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.matchingCsvRow.deleteMany({}),
+      ...Array.from({ length: Math.ceil(data.length / 1000) }, (_, i) =>
+        this.prisma.matchingCsvRow.createMany({ data: data.slice(i * 1000, (i + 1) * 1000).map((d) => ({ ...d, importedAt: now })) }),
+      ),
+    ]);
+    this.realtime.emitToAll('matching.updated', {});
+    return { count: data.length, importedAt: now.toISOString() };
+  }
+
+  /** ET実績の全月の地点ごとに、CSVと突き合わせた一覧 */
+  async list() {
+    const [ets, csv] = await Promise.all([
+      this.prisma.etEntry.findMany({ where: { deletedAt: null }, select: { id: true, periodMonth: true, values: true } }),
+      this.prisma.matchingCsvRow.findMany(),
+    ]);
+    const lite: CsvLite[] = csv.map((c) => ({ contractCode: c.contractCode, applicationNo: c.applicationNo, supplyPointNo: c.supplyPointNo, values: (c.values ?? {}) as Record<string, string> }));
+    const byApp = new Map<string, CsvLite[]>();
+    for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
+    const idx = {
+      byCode: new Map(lite.map((c) => [c.contractCode, c])),
+      byPoint: new Map(lite.filter((c) => c.supplyPointNo).map((c) => [c.supplyPointNo, c])),
+      byApp,
+    };
+    const rank: Record<MatchState, number> = { error: 0, wait: 1, none: 1, done: 2 };
+    const rows = ets
+      .map((e) => {
+        const v = (e.values ?? {}) as Record<string, string>;
+        const { rows: hit, ambiguous } = pickCsv(v, idx);
+        const state = mergeState(hit);
+        const c = hit[0];
+        const cv = (k: string) => (c ? c.values[k] ?? '' : '');
+        return {
+          id: e.id,
+          month: e.periodMonth,
+          state,
+          ambiguous,
+          shop: v['店舗名'] ?? '',
+          dept: v['部署'] ?? '',
+          cl: v['CL'] ?? '',
+          appNo: v['申込番号'] ?? '',
+          pointNo: v['地点番号'] ?? '',
+          etDay: v['ET日'] ?? '',
+          status: cv('申込ステイタス'),
+          error: ambiguous ? '' : nz(cv('マッチングエラー内容(廃止エラー)')) === '-' ? '' : cv('マッチングエラー内容(廃止エラー)'),
+          abolishDay: dayOf(cv('廃止申請日')),
+          switchDay: dayOf(cv('スイッチング予定日')),
+          matchDay: ambiguous ? hit.map((h) => dayOf(h.values['マッチングOK日'])).filter(Boolean).join(' / ') : dayOf(cv('マッチングOK日')),
+        };
+      })
+      .sort((a, b) => rank[a.state] - rank[b.state] || b.month.localeCompare(a.month) || a.appNo.localeCompare(b.appNo));
+    const importedAt = csv.reduce<Date | null>((m, c) => (!m || c.importedAt > m ? c.importedAt : m), null);
+    return { importedAt, csvCount: csv.length, rows };
+  }
+}
+
+@Controller('matching')
+class MatchingController {
+  constructor(private readonly service: MatchingService) {}
+
+  /** 権限はET実績・案件管理と同じ */
+  @RequirePermissions({ resource: 'deal', action: 'view' })
+  @Get()
+  list() {
+    return this.service.list();
+  }
+
+  @RequirePermissions({ resource: 'deal', action: 'create' })
+  @Post('import')
+  import(@Body() dto: ImportDto) {
+    return this.service.importCsv(dto.rows);
+  }
+}
+
+@Module({ controllers: [MatchingController], providers: [MatchingService] })
+export class MatchingModule {}
