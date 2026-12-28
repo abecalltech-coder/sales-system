@@ -38,7 +38,7 @@ const ROWS: RowDef[] = [
   { key: 'validMeetings', label: '有効商談数', kind: 'n' },
   { key: 'validRate', label: '率', kind: 'r', num: 'validMeetings', den: 'preOk', note: '前確OKに対して' },
   { key: 'corps', label: '成約法人数', kind: 'n' },
-  { key: 'corpRate', label: '率', kind: 'r', num: 'corps', den: 'preOk', note: '前確OKに対して' },
+  { key: 'corpRate', label: '率', kind: 'r', num: 'corps', den: 'validMeetings', note: '有効商談数に対して' },
   { key: 'multiRate', label: '複数拠点比率', kind: 'r', num: 'entries', den: 'corps', note: '成約法人数に対してエントリー数が何％か(同数で100%)' },
   { key: 'entries', label: 'エントリー', kind: 'n' },
   { key: 'matching', label: 'マッチング', kind: 'n' },
@@ -220,7 +220,7 @@ function MetricTable({ title, deptKey, period, targets, budget, actual }: { titl
             <tr key={r.key}>
               <td style={{ ...td, textAlign: 'left', padding: '0 8px', background: bg, fontWeight: small ? 400 : 700, fontSize: small ? 11 : 13 }} title={isRate ? r.note : undefined}>
                 <span style={{ fontSize: 10, color: 'var(--color-text-faint)', marginRight: 4, fontWeight: 400 }}>{i + 1}</span>
-                {r.kind === 'r' && r.label === '率' ? `率(${r.note})` : r.label}
+                {r.label}
               </td>
               <td style={{ ...td, background: bg }}>
                 {r.kind === 'n' && targets ? (
