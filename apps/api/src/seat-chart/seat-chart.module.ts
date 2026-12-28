@@ -26,10 +26,10 @@ export interface SeatBlock {
 // 元の座席表(A島・B島・C島=責任者席つき6行×2列、喫煙所、小会議室)。削除できない
 const DEFAULT_BLOCKS: SeatBlock[] = [
   { id: 'A', kind: 'seat', label: 'A島', rows: 6, cols: 2, head: true, fixed: true, x: 16, y: 24, w: 0, h: 0 },
-  { id: 'B', kind: 'seat', label: 'B島', rows: 6, cols: 2, head: true, fixed: true, x: 184, y: 24, w: 0, h: 0 },
-  { id: 'C', kind: 'seat', label: 'C島', rows: 6, cols: 2, head: true, fixed: true, x: 352, y: 24, w: 0, h: 0 },
-  { id: 'r1', kind: 'room', label: '喫煙所', rows: 0, cols: 0, head: false, fixed: true, x: 528, y: 24, w: 104, h: 28 },
-  { id: 'r2', kind: 'room', label: '小会議室', rows: 0, cols: 0, head: false, fixed: true, x: 528, y: 72, w: 104, h: 96 },
+  { id: 'B', kind: 'seat', label: 'B島', rows: 6, cols: 2, head: true, fixed: true, x: 239, y: 24, w: 0, h: 0 },
+  { id: 'C', kind: 'seat', label: 'C島', rows: 6, cols: 2, head: true, fixed: true, x: 462, y: 24, w: 0, h: 0 },
+  { id: 'r1', kind: 'room', label: '喫煙所', rows: 0, cols: 0, head: false, fixed: true, x: 685, y: 24, w: 104, h: 28 },
+  { id: 'r2', kind: 'room', label: '小会議室', rows: 0, cols: 0, head: false, fixed: true, x: 685, y: 72, w: 104, h: 96 },
 ];
 
 const LAYOUT_KEY = 'seatChartLayout';

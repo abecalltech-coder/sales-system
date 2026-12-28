@@ -28,9 +28,9 @@ interface SeatChartData {
   users: { id: string; name: string }[];
 }
 
-const FLOOR_W = 680;
+const FLOOR_W = 820;
 const GRID = 8;
-const CELL_W = 64;
+const CELL_W = 92; // フルネームが入る幅(要望)
 const MIN_FLOOR_H = 330;
 
 const blockW = (b: SeatBlock) => (b.kind === 'room' ? b.w : b.cols * CELL_W + (b.cols - 1) * 3 + 20);
@@ -70,20 +70,8 @@ export function SeatChartPage() {
   const canEdit = !!data?.canEdit;
   const users = data?.users ?? [];
   const nameOfFull = (id: string) => users.find((u) => u.id === id)?.name ?? '(退職者)';
-  // 席は狭いので名字だけ。同じ名字がいるときは全体を出す
-  const familyCount = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const u of users) {
-      const f = u.name.split(/[\s\u3000]/)[0];
-      m.set(f, (m.get(f) ?? 0) + 1);
-    }
-    return m;
-  }, [users]);
-  const short = (id: string) => {
-    const full = nameOfFull(id);
-    const f = full.split(/[\s\u3000]/)[0];
-    return (familyCount.get(f) ?? 0) > 1 ? full.replace(/[\s\u3000]+/g, '') : f;
-  };
+  // 席にはフルネーム(要望。姓名の間の空白は詰めて幅を節約)
+  const short = (id: string) => nameOfFull(id).replace(/[\s\u3000]+/g, '');
 
   const onErr = (e: unknown) => {
     setError(e instanceof ApiError ? e.message : '保存に失敗しました');
