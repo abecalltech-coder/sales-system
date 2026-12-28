@@ -23,6 +23,8 @@ interface SeatChartData {
   blocks: SeatBlock[];
   /** 席のキー("<ボックスID>:h" / "<ボックスID>:<席番号>") → ユーザーID */
   seats: Record<string, string>;
+  /** 手打ちの名前の席(登録ユーザー以外) */
+  labels: Record<string, string>;
   users: { id: string; name: string }[];
 }
 
@@ -51,6 +53,8 @@ export function SeatChartPage() {
   // 画面上の配置・着席(ドラッグ中に滑らかに動かすため手元にも持つ。サーバーの値が来たら置き換える)
   const [blocks, setBlocks] = useState<SeatBlock[]>([]);
   const [seats, setSeats] = useState<Record<string, string>>({});
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [typing, setTyping] = useState<string | null>(null); // 名前を手打ち中の席
   const blocksRef = useRef<SeatBlock[]>([]);
   const movingRef = useRef(false);
   useEffect(() => {
@@ -60,6 +64,7 @@ export function SeatChartPage() {
       blocksRef.current = data.blocks;
     }
     setSeats(data.seats);
+    setLabels(data.labels ?? {});
   }, [data]);
 
   const canEdit = !!data?.canEdit;
@@ -85,7 +90,7 @@ export function SeatChartPage() {
     queryClient.invalidateQueries({ queryKey: ['seat-chart'] });
   };
   const assignMutation = useMutation({
-    mutationFn: (v: { seatKey: string; userId: string | null }) => api.put('/seat-chart/assign', v),
+    mutationFn: (v: { seatKey: string; userId: string | null; label?: string }) => api.put('/seat-chart/assign', v),
     onError: onErr,
   });
   const layoutMutation = useMutation({
@@ -103,7 +108,31 @@ export function SeatChartPage() {
       else delete next[seatKey];
       return next;
     });
+    setLabels((cur) => {
+      if (!(seatKey in cur)) return cur;
+      const next = { ...cur };
+      delete next[seatKey];
+      return next;
+    });
     assignMutation.mutate({ seatKey, userId });
+  };
+  // 名前を手打ちで入れる(空にすると席が空く。入っていた登録ユーザーは表外へ戻る)
+  const typeName = (seatKey: string, text: string) => {
+    const label = text.replace(/[\s\u3000]+/g, ' ').trim().slice(0, 20);
+    setTyping(null);
+    setSeats((cur) => {
+      if (!(seatKey in cur)) return cur;
+      const next = { ...cur };
+      delete next[seatKey];
+      return next;
+    });
+    setLabels((cur) => {
+      const next = { ...cur };
+      if (label) next[seatKey] = label;
+      else delete next[seatKey];
+      return next;
+    });
+    assignMutation.mutate({ seatKey, userId: null, label });
   };
 
   // ---- 名前のドラッグ(マウス・指どちらでも) ----
@@ -222,9 +251,40 @@ export function SeatChartPage() {
 
   const seatCell = (key: string, cls: string, placeholder: string) => {
     const uid = seats[key];
+    const label = labels[key];
     return (
-      <div key={key} data-seat={key} className={`seat-cell ${cls}${uid ? ' occ' : ''}${over === key ? ' over' : ''}`} style={cls.includes('head') ? { gridColumn: '1 / -1' } : undefined}>
-        {uid ? (
+      <div
+        key={key}
+        data-seat={key}
+        className={`seat-cell ${cls}${uid || label ? ' occ' : ''}${over === key ? ' over' : ''}`}
+        style={cls.includes('head') ? { gridColumn: '1 / -1' } : undefined}
+        title={uid || label ? undefined : 'ここを押すと名前を手打ちできます'}
+        onClick={() => !uid && !label && typing !== key && setTyping(key)}
+      >
+        {typing === key ? (
+          <input
+            autoFocus
+            defaultValue={label ?? ''}
+            maxLength={20}
+            aria-label="名前を入力"
+            className="seat-input"
+            onClick={(e) => e.stopPropagation()}
+            onBlur={(e) => typeName(key, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+              if (e.key === 'Escape') setTyping(null);
+            }}
+          />
+        ) : label ? (
+          <>
+            <span className="seat-name" style={{ cursor: 'text' }} title="押すと直せます" onClick={() => setTyping(key)}>
+              {label}
+            </span>
+            <button type="button" className="seat-x" aria-label="席から外す" onClick={() => typeName(key, '')}>
+              ×
+            </button>
+          </>
+        ) : uid ? (
           <>
             <span className="seat-name" title={nameOfFull(uid)} onPointerDown={(e) => beginNameDrag(e, uid, key)}>
               {short(uid)}

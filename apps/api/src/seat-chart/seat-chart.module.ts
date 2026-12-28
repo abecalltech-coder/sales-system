@@ -42,6 +42,8 @@ class SaveLayoutDto {
 class AssignDto {
   @IsString() @MaxLength(80) seatKey!: string;
   @IsOptional() @IsString() userId?: string | null;
+  /** 手打ちの名前(userId が無いとき) */
+  @IsOptional() @IsString() @MaxLength(20) label?: string | null;
 }
 
 const int = (v: unknown, min: number, max: number, def: number) => {
@@ -126,8 +128,12 @@ class SeatChartService {
       this.canEdit(user),
     ]);
     const seats: Record<string, string> = {};
-    for (const a of assigns) seats[a.seatKey] = a.userId;
-    return { canEdit, blocks, seats, users };
+    const labels: Record<string, string> = {};
+    for (const a of assigns) {
+      if (a.userId) seats[a.seatKey] = a.userId;
+      else if (a.label) labels[a.seatKey] = a.label;
+    }
+    return { canEdit, blocks, seats, labels, users };
   }
 
   /** 席へ名前を入れる/外す。入れる側は他の席から外し(移動)、入れた先にいた人は席が無くなる(=表外へ戻る) */
@@ -142,7 +148,10 @@ class SeatChartService {
         this.prisma.seatAssignment.create({ data: { seatKey: dto.seatKey, userId: dto.userId } }),
       ]);
     } else {
+      // 手打ちの名前(空なら席を空ける)。入っていた人は表外へ戻る
+      const label = (dto.label ?? '').replace(/[\s\u3000]+/g, ' ').trim();
       await this.prisma.seatAssignment.deleteMany({ where: { seatKey: dto.seatKey } });
+      if (label) await this.prisma.seatAssignment.create({ data: { seatKey: dto.seatKey, label } });
     }
     this.realtime.emitToAll('seat-chart.updated', {});
     return { ok: true };

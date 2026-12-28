@@ -244,7 +244,8 @@ model SystemSetting {
 // 座席表(管理 › 座席表)。席ごとの着席(1人1席=userId はユニーク)。ボックスの配置は SystemSetting `seatChartLayout`
 model SeatAssignment {
   seatKey   String   @id // "<ボックスID>:h"(責任者席) / "<ボックスID>:<0始まりの席番号>"
-  userId    String   @unique
+  userId    String?  @unique // 登録ユーザーを入れた席。手打ちの名前の席は null
+  label     String? // 手打ちの名前(登録ユーザー以外。要望: 名前手打ちもできるように)
   updatedAt DateTime @updatedAt
 }
 
