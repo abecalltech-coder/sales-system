@@ -4,6 +4,9 @@ import { readableTextColor } from '../lib/color';
 import { useCellStyles } from '../hooks/useCellStyles';
 import { logCopy } from '../lib/copyLog';
 
+/** 携帯のカード一覧を一度に描く件数(足りなければスクロールで続きを足す) */
+const CARD_CHUNK = 60;
+
 const MENU_COLORS = ['#000000', '#6b7280', '#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#92400e', '#ffffff'];
 
 /**
@@ -137,6 +140,22 @@ export function MobileCardList<T>({
   const [toast, setToast] = useState<string | null>(null);
   const stylesEnabled = Boolean(tableKey && cellTextColor);
   const cellStyles = useCellStyles(stylesEnabled ? tableKey! : '');
+  // 全件を一度に描くと数百件で携帯がカクつくため、最初は一部だけ描いて、下までスクロールしたら続きを足す(要望: 実績シートが重い)
+  const [shown, setShown] = useState(CARD_CHUNK);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  const hasMore = rows.length > shown;
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => n + CARD_CHUNK);
+      },
+      { rootMargin: '600px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, shown]);
   const pressTimer = useRef<number | undefined>(undefined);
   const flash = (m: string) => {
     setToast(m);
@@ -202,7 +221,7 @@ export function MobileCardList<T>({
         ) : rows.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--color-text-faint)' }}>データがありません</div>
         ) : (
-          rows.map((row) => {
+          rows.slice(0, shown).map((row) => {
             const id = getRowId(row);
             const badge = text(badgeCol, row);
             const color = config.badgeColor?.(row) ?? null;
@@ -239,6 +258,11 @@ export function MobileCardList<T>({
               </button>
             );
           })
+        )}
+        {hasMore && (
+          <div ref={moreRef} style={{ padding: 12, textAlign: 'center', fontSize: 11, color: 'var(--color-text-faint)' }}>
+            続きを読み込み中...({shown}/{rows.length}件)
+          </div>
         )}
       </div>
 

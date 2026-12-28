@@ -69,6 +69,7 @@
 - **案件管理の検索・電話番号**(`pages/deals/DealsListPage.tsx`): 検索欄(全項目)と列の絞り込み内検索は月で絞らず全案件が対象(一覧は全月を読み込む)。判定は `textHit`(全角半角・大文字小文字を無視、数字だけの検索はハイフン・空白・括弧を無視して値の数字と照合=電話番号はハイフンあり/なしどちらでもヒット)。電話番号の列は既存の列 `contact`(旧「連絡先」。アポ実績の店舗連絡先が自動で入る)を見出し「電話番号」にして使う(migration `20261228230000_deal_phone_field` で有効に戻す)。
 - **案件管理**の一括投入は、手打ちの値を絶対に上書きしない(`Deal.importedKeys`、`apps/api/src/deals/import-merge.ts`)。
 - 案件管理の「SW日を反映」(`BulkSwDateModal.tsx`): 「申込番号」「SW日」列の表を貼ると、申込番号(NFKC・空白除去・大文字化)が一致する案件の SW日 へ反映。新規作成なし、`POST /deals/bulk-create` の updates のみ使うので手打ちは上書きしない。反映と同時に店サポ解約誘導タスク(解約連絡月の1日=SW日の月から4ヶ月目)の有無を確認して無ければ作成し、結果は `bulk-create` の `taskCheck` で返す。 店サポ解約誘導日(`shop_support_cancel_date`)には表の「解約連絡月」の月の1日を入れる。
+- 携帯のカード一覧(`MobileCardList.tsx`)は60件ずつ描き、下までスクロールすると続きを足す(IntersectionObserver。全件を一度に描くと数百件で重くなった=要望: 実績シートが重い)。表表示(`DataTableGrid`)は元から見えている行だけ描く。
 - 一覧表は共通の `components/DataTable.tsx`(範囲選択・コピー/貼り付け・手動並び替え・行の非表示。複数セルを選ぶと右下に数値の合計・平均・個数を出す)。セル選択中の Enter は 入力 → 確定 → 下へ の順(押して開いたセルも同じ)。移るのは常に1行だけ。入力できないセルは `data-cell-readonly` を付けると、そのセルでの Enter は1回で下へ移る。
 - 通知は Web Push(VAPID)。開くたびに購読をサーバーへ登録し直す(`usePushNotifications`)、SW の `pushsubscriptionchange` でも登録し直す。タスク通知は取りこぼしても後から必ず送る(起点は system-settings `taskNotifyCatchupFrom`、それより前の回は送らない)。
 - ログインはリフレッシュトークン(ローテーション式)で 1 年保持。端末ごとの系列 `RefreshToken.familyId` で管理し、交換直後(5分以内)の古いトークンは出し直し、それ以外の異常もその端末の系列だけ失効(他の端末はログインしたまま)。更新はタブ間で Web Locks により順番待ち。
