@@ -42,6 +42,16 @@ function pinLeadingFields(fields: DealFieldItem[] | undefined): DealFieldItem[] 
   return [...lead, ...sorted.filter((f) => !LEADING_FIELD_KEYS.includes(f.fieldKey))];
 }
 
+/** 検索の一致判定(要望: 電話番号はハイフンのある/なしどちらでもヒット)。全角半角・大文字小文字は無視、数字だけの検索は値の数字部分と照合 */
+function textHit(value: string, kw: string): boolean {
+  const v = value.normalize('NFKC').toLowerCase();
+  const k = kw.normalize('NFKC').toLowerCase().trim();
+  if (!k) return true;
+  if (v.includes(k)) return true;
+  const kd = k.replace(/[-‐‑–—―ー−\s()+]/g, '');
+  return /^\d{2,}$/.test(kd) && v.replace(/\D/g, '').includes(kd);
+}
+
 function monthCompareToNow(iso: string | null | undefined): 'past' | 'current' | 'future' | null {
   if (!iso) return null;
   const d = new Date(iso);
@@ -331,9 +341,9 @@ export function DealsListPage() {
     let filtered = rawRows;
 
     // 検索欄は全項目を対象に(要望: 案件名だけでなく全項目を検索できるように)
-    const kw = keyword.trim().toLowerCase();
+    const kw = keyword.trim();
     if (kw) {
-      filtered = filtered.filter((r) => columns.some((c) => (c.copyValue?.(r) ?? '').toLowerCase().includes(kw)));
+      filtered = filtered.filter((r) => columns.some((c) => textHit(c.copyValue?.(r) ?? '', kw)));
     }
 
     // 列の絞り込み: チェックが入っている値 or 絞り込み内検索にヒットした値、のどちらかを満たせば表示
@@ -349,7 +359,7 @@ export function DealsListPage() {
           if (!col?.copyValue) return true;
           const val = col.copyValue(r);
           const searchText = columnSearch[key];
-          if (searchText && val.toLowerCase().includes(searchText.toLowerCase())) return true;
+          if (searchText && textHit(val, searchText)) return true;
           const sel = filters[key];
           return sel ? sel.has(val) : false;
         }),
