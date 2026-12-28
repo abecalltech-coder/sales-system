@@ -121,7 +121,7 @@ const PHONE_LABELS: Record<string, string> = {
   '/application-sheets': '申込/明細',
   '/appointments': 'アポ実績',
   '/contracts': 'ET実績',
-  '/matching': 'マッチング',
+  '/matching': 'マッチング実績',
   '/hp-projects': 'HP制作',
   '/admin/users': 'ユーザー',
   '/admin/organizations': '組織',

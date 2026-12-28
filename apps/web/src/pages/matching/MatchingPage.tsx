@@ -31,6 +31,8 @@ interface MatchRow {
 interface MatchResponse {
   importedAt: string | null;
   csvCount: number;
+  /** 突き合わせの内訳(ET実績の地点数・どのキーで見つかったか) */
+  diag?: { total: number; byCode: number; byPoint: number; byApp: number; none: number; noneWithEc: number; noneWithPoint: number; noneWithApp: number; okDay: number };
   rows: MatchRow[];
 }
 
@@ -101,8 +103,8 @@ export function MatchingPage() {
     text('status', '申込ステイタス', 140),
     text('error', 'エラー内容', 170),
     text('abolishDay', '廃止申請日', 100),
-    text('switchDay', 'スイッチング予定日', 120),
     text('matchDay', 'マッチングOK日', 110),
+    text('switchDay', 'スイッチング予定日', 120),
   ];
 
   const chip = (key: 'all' | State, label: string, n?: number, color?: { bg: string; fg: string }) => (
@@ -133,6 +135,11 @@ export function MatchingPage() {
             <span style={{ fontSize: 12, color: 'var(--color-text-faint)' }}>
               {data?.importedAt ? `CSV更新: ${new Date(data.importedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}(${data.csvCount.toLocaleString()}件)` : 'CSVはまだ貼られていません'}
             </span>
+            {data?.diag && (
+              <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
+                ET{data.diag.total}地点 → 契約コード{data.diag.byCode}/地点番号{data.diag.byPoint}/申込番号{data.diag.byApp}で一致、CSVに無し{data.diag.none}(EC番号あり{data.diag.noneWithEc}・地点番号あり{data.diag.noneWithPoint}・申込番号あり{data.diag.noneWithApp})、マッチングOK日あり{data.diag.okDay}
+              </span>
+            )}
           </div>
           <button className="btn-primary" onClick={() => setImportOpen(true)} style={{ fontSize: 13 }}>
             CSVを貼り付けて更新

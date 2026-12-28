@@ -7,6 +7,8 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 
 /** 全角半角・空白の違いを吸収(CSVの「マッチングＯＫ日」と画面側の表記ゆれ対策) */
 export const nz = (v: unknown) => (typeof v === 'string' ? v.normalize('NFKC').replace(/\s+/g, '').trim() : '');
+/** 地点番号は数字だけで比べる(ハイフン・空白・全角の違いを無視) */
+export const pk = (v: unknown) => nz(v).replace(/\D/g, '');
 /** "0000-00-00" や "-" は空と同じ */
 const dayOf = (v: unknown) => {
   const t = nz(v);
@@ -46,7 +48,7 @@ export function pickCsv(
   const ec = nz(et['EC番号']).toUpperCase();
   const byCode = ec ? idx.byCode.get(ec) : undefined;
   if (byCode) return { rows: [byCode], ambiguous: false };
-  const pt = nz(et['地点番号']);
+  const pt = pk(et['地点番号']);
   const byPoint = pt ? idx.byPoint.get(pt) : undefined;
   if (byPoint) return { rows: [byPoint], ambiguous: false };
   const app = nz(et['申込番号']).toUpperCase();
@@ -108,15 +110,28 @@ class MatchingService {
     for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
     const idx = {
       byCode: new Map(lite.map((c) => [c.contractCode, c])),
-      byPoint: new Map(lite.filter((c) => c.supplyPointNo).map((c) => [c.supplyPointNo, c])),
+      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
       byApp,
     };
+    const diag = { total: ets.length, byCode: 0, byPoint: 0, byApp: 0, none: 0, noneWithEc: 0, noneWithPoint: 0, noneWithApp: 0, okDay: 0 };
     const rank: Record<MatchState, number> = { error: 0, wait: 1, none: 1, done: 2 };
     const rows = ets
       .map((e) => {
         const v = (e.values ?? {}) as Record<string, string>;
         const { rows: hit, ambiguous } = pickCsv(v, idx);
         const state = mergeState(hit);
+        // 突き合わせの内訳(マッチングOK日が拾えないとき、どのキーが合っていないか見るため)
+        const ec = nz(v['EC番号']).toUpperCase();
+        const pt = pk(v['地点番号']);
+        const ap = nz(v['申込番号']).toUpperCase();
+        if (hit.length === 0) {
+          diag.none++;
+          if (ec) diag.noneWithEc++;
+          if (pt) diag.noneWithPoint++;
+          if (ap) diag.noneWithApp++;
+        } else if (ec && idx.byCode.has(ec)) diag.byCode++;
+        else if (pt && idx.byPoint.has(pt)) diag.byPoint++;
+        else diag.byApp++;
         const c = hit[0];
         const cv = (k: string) => (c ? c.values[k] ?? '' : '');
         return {
@@ -138,8 +153,9 @@ class MatchingService {
         };
       })
       .sort((a, b) => rank[a.state] - rank[b.state] || b.month.localeCompare(a.month) || a.appNo.localeCompare(b.appNo));
+    diag.okDay = rows.filter((r) => r.matchDay).length;
     const importedAt = csv.reduce<Date | null>((m, c) => (!m || c.importedAt > m ? c.importedAt : m), null);
-    return { importedAt, csvCount: csv.length, rows };
+    return { importedAt, csvCount: csv.length, diag, rows };
   }
 }
 
