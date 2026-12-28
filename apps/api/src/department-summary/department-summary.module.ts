@@ -33,9 +33,19 @@ const matches = (opt: { internalCode: string; displayName: string } | undefined,
 
 /** 部署別数値の指標(手打ち・関数)。部署ごとに SummaryBudget へ userId='dept:<部署ID>'(直販ALLは 'dept:ALL')で持つ */
 export const METRIC_KEYS = [
-  'etSites', 'multiRate', 'afterPassRate', 'etCorps', 'corpRate', 'validMeetings', 'validMeetingRate', 'meetings',
-  'meetingRate', 'preOkCount', 'preOkRate', 'tossUp', 'tossUpRate', 'valid', 'validRate', 'calls',
+  'tossUp', 'preOk', 'rescheduleN', 'zenrenN', 'noTransferN', 'validMeetings', 'corps', 'entries', 'matching',
 ] as const;
+
+/** 部署の文字の照合: 全角半角・空白・大文字小文字を無視して同じ、または 会社(CH/CT)と 東/西 が同じ */
+function sameDeptLabel(label: string | null | undefined, name: string): boolean {
+  const a = norm(label).toUpperCase();
+  const b = norm(name).toUpperCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const co = (x: string) => x.match(/^(CH|CT)/)?.[1];
+  const side = (x: string) => (x.includes('東') ? '東' : x.includes('西') ? '西' : '');
+  return !!co(a) && co(a) === co(b) && side(a) === side(b);
+}
 
 class MetricTargetDto {
   @Matches(PERIOD_RE) period!: string;
@@ -77,11 +87,11 @@ class DepartmentSummaryService {
       this.prisma.finalReportEntry.findMany({ where: { date: { startsWith: period } }, select: { userId: true, values: true } }),
       this.prisma.tossCase.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { id: true, caseName: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true, hook: true },
+        select: { id: true, caseName: true, apStaffName: true, progressStatusId: true, preConfirmStatusId: true, hook: true, department: true },
       }),
       this.prisma.appointment.findMany({
         where: { deletedAt: null, periodMonth: period },
-        select: { tossCaseId: true, caseName: true, hook: true, preConfirmStatusId: true, simplePreConfirm: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
+        select: { tossCaseId: true, caseName: true, hook: true, department: true, preConfirmStatusId: true, simplePreConfirm: true, idempotencyKey: true, apStaffName: true, closerStatusId: true, progressStatusId: true, meetingStatusId: true, anshinBizPoints: true },
       }),
       this.prisma.summaryBudget.findMany({ where: { periodMonth: period } }),
       this.prisma.etEntry.findMany({ where: { periodMonth: period, deletedAt: null }, select: { values: true } }),
@@ -331,9 +341,33 @@ class DepartmentSummaryService {
           ),
         };
       });
+    // 部署別数値(要望): トス・アポ・ET実績の「部署」列で部署ごとに数える(部署列がマスタのIDで入っていても名前に直して照合)
+    const labelOf = (v: string | null | undefined) => st(v ?? null)?.displayName ?? v ?? '';
+    const deptTable = departments.map((d) => {
+      const tHit = tosses.filter((t) => sameDeptLabel(labelOf(t.department), d.name));
+      const aHit = appointments.filter((a) => sameDeptLabel(labelOf(a.department), d.name));
+      const eHit = etValues.filter((v) => sameDeptLabel(v['部署'], d.name));
+      const et = etByKind(eHit);
+      return {
+        id: d.id,
+        name: d.name,
+        actuals: {
+          tossUp: tHit.length,
+          preOk: aHit.length,
+          rescheduleN: aHit.filter((a) => isResche(a.progressStatusId)).length,
+          zenrenN: aHit.filter((a) => isZenren(a.progressStatusId)).length,
+          noTransferN: aHit.filter((a) => isNoTransfer(a.progressStatusId)).length,
+          validMeetings: aHit.filter((a) => isMeetingDone(a.progressStatusId) && !isNoTransfer(a.progressStatusId)).length,
+          corps: et.corp[0],
+          entries: et.site[0],
+          matching: et.match[0],
+        },
+      };
+    });
     return {
       period,
       preConfirmers,
+      deptTable,
       departments: [
         ...departments.map((d) => ({ id: d.id, name: d.name, rows: rows.filter((r) => r.departmentId === d.id) })),
         { id: 'none', name: '所属なし', rows: rows.filter((r) => !r.departmentId || !departments.some((d) => d.id === r.departmentId)) },
@@ -342,35 +376,13 @@ class DepartmentSummaryService {
     };
   }
 
-  /** 部署別数値(要望): 部署ごとの実績(取れるものだけ)と、手打ち・関数の指標 */
+  /** 部署別数値(要望): 部署ごとの予算(手打ち・関数)と実績(トス・アポ・ET実績の部署列で数える) */
   async metrics(period: string) {
     const base = await this.build(period);
-    const stats = await this.prisma.personalDailyStat.findMany({
-      where: { date: { startsWith: period }, metricKey: { in: ['CALLS', 'VALID'] } },
-      select: { userId: true, metricKey: true, value: true },
-    });
     const targetRows = await this.prisma.summaryBudget.findMany({ where: { periodMonth: period, userId: { startsWith: 'dept:' } } });
     const targetOf = new Map(targetRows.map((t) => [t.userId, (t.values ?? {}) as Record<string, string>]));
-    const departments = base.departments
-      .filter((d) => d.id !== 'none')
-      .map((d) => {
-        const ids = new Set(d.rows.map((r) => r.userId));
-        const ap = d.rows.filter((r) => r.roles.some((c) => c === 'AP' || c === 'AP_LEADER'));
-        const stat = (key: string) => stats.filter((x) => ids.has(x.userId) && x.metricKey === key).reduce((a, x) => a + x.value, 0);
-        return {
-          id: d.id,
-          name: d.name,
-          actuals: {
-            calls: stat('CALLS'),
-            valid: stat('VALID'),
-            tossUp: ap.reduce((a, r) => a + r.tossCount, 0),
-            preOk: ap.reduce((a, r) => a + r.preOk, 0),
-            meetings: ap.reduce((a, r) => a + r.meetingDone, 0),
-          },
-          targets: targetOf.get(`dept:${d.id}`) ?? {},
-        };
-      });
-    return { period, departments, allTargets: targetOf.get('dept:ALL') ?? {} };
+    const departments = base.deptTable.map((d) => ({ ...d, targets: targetOf.get(`dept:${d.id}`) ?? {} }));
+    return { period, departments };
   }
 
   async setMetricTarget(dto: MetricTargetDto, userId: string) {

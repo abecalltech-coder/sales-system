@@ -7,58 +7,60 @@ import { api, ApiError } from '../lib/api';
 import { STORY_COLORS } from './SummaryStory';
 
 /**
- * 部署別数値(数値管理): 直販ALL・CH東・CH西・CT東ごとに、項目×指標×実績の表。
- * - 指標は手打ち、または「=」で始まる関数(R3=3行目の指標、A3=3行目の実績。+ - * / ( ) と %)。割合の行は 95 と打つと 95%。
- * - 法人成約率=ET法人数÷商談数(ET法人数の実績が決まれば自動で出る)。実績は取れるものだけ自動(コール数・有効数はアポインターの個人別数値の「流れ」、トスアップ・前確通過・商談は トス/アポ実績)。取れないものは空欄。
- * - 直販ALLの実績は3部署の合計から計算。見出しの色はストーリーの部署色。
+ * 部署別数値(数値管理): 直販ALL・CH東・CH西・CT東ごとに、項目×予算×実績の表。
+ * - 予算は件数の行だけ手打ち(または「=」で始まる関数。R3=3行目の予算、A3=3行目の実績)。率の行は予算同士・実績同士から自動計算。
+ * - 実績はトス・アポ・ET実績の「部署」列で部署ごとに数える。直販ALLは3部署の合計。見出しの色はストーリーの部署色。
  */
 
-type Actuals = { calls: number; valid: number; tossUp: number; preOk: number; meetings: number };
+type Counts = Record<string, number>;
 interface MetricsResponse {
   period: string;
-  departments: { id: string; name: string; actuals: Actuals; targets: Record<string, string> }[];
-  allTargets: Record<string, string>;
+  departments: { id: string; name: string; actuals: Counts; targets: Record<string, string> }[];
 }
 
-type RowDef = { key: string; label: string; kind: 'n' | 'r'; yellow?: boolean };
+/** 行の定義。n=件数(予算は手打ち)、r=率(分子÷分母。自動)、sum=合計(自動) */
+type RowDef =
+  | { key: string; label: string; kind: 'n' }
+  | { key: string; label: string; kind: 'r'; num: string; den: string; note: string }
+  | { key: string; label: string; kind: 'sum'; parts: string[] };
 const ROWS: RowDef[] = [
-  { key: 'etSites', label: 'ET拠点数', kind: 'n', yellow: true },
-  { key: 'multiRate', label: '複数拠点比率', kind: 'r' },
-  { key: 'afterPassRate', label: '後確通過率', kind: 'r' },
-  { key: 'etCorps', label: 'ET法人数', kind: 'n', yellow: true },
-  { key: 'corpRate', label: '法人成約率', kind: 'r' },
+  { key: 'tossUp', label: 'トスアップ', kind: 'n' },
+  { key: 'preOk', label: '前確OK', kind: 'n' },
+  { key: 'preOkRate', label: '率', kind: 'r', num: 'preOk', den: 'tossUp', note: 'トスアップに対して' },
+  { key: 'rescheduleN', label: 'リスケ', kind: 'n' },
+  { key: 'rescheduleRate', label: '率', kind: 'r', num: 'rescheduleN', den: 'preOk', note: '前確OKに対して' },
+  { key: 'zenrenN', label: '前連失注', kind: 'n' },
+  { key: 'zenrenRate', label: '率', kind: 'r', num: 'zenrenN', den: 'preOk', note: '前確OKに対して' },
+  { key: 'noTransferN', label: '取次不可', kind: 'n' },
+  { key: 'noTransferRate', label: '率', kind: 'r', num: 'noTransferN', den: 'preOk', note: '前確OKに対して' },
+  { key: 'lossTotal', label: 'リスケ/前失/取次不可合計', kind: 'sum', parts: ['rescheduleN', 'zenrenN', 'noTransferN'] },
+  { key: 'lossRate', label: '率', kind: 'r', num: 'lossTotal', den: 'preOk', note: '前確OKに対して' },
   { key: 'validMeetings', label: '有効商談数', kind: 'n' },
-  { key: 'validMeetingRate', label: '有効商談実施率', kind: 'r' },
-  { key: 'meetings', label: '商談数', kind: 'n' },
-  { key: 'meetingRate', label: '商談実施率', kind: 'r' },
-  { key: 'preOkCount', label: '前確通過数', kind: 'n', yellow: true },
-  { key: 'preOkRate', label: '前確通過率', kind: 'r' },
-  { key: 'tossUp', label: 'トスアップ数', kind: 'n' },
-  { key: 'tossUpRate', label: 'トスアップ率', kind: 'r' },
-  { key: 'valid', label: '有効数', kind: 'n' },
-  { key: 'validRate', label: '有効率', kind: 'r' },
-  { key: 'calls', label: 'コール数', kind: 'n' },
+  { key: 'validRate', label: '率', kind: 'r', num: 'validMeetings', den: 'preOk', note: '前確OKに対して' },
+  { key: 'corps', label: '成約法人数', kind: 'n' },
+  { key: 'corpRate', label: '率', kind: 'r', num: 'corps', den: 'preOk', note: '前確OKに対して' },
+  { key: 'multiRate', label: '複数拠点比率', kind: 'r', num: 'entries', den: 'corps', note: '成約法人数に対してエントリー数が何％か(同数で100%)' },
+  { key: 'entries', label: 'エントリー', kind: 'n' },
+  { key: 'matching', label: 'マッチング', kind: 'n' },
+  { key: 'matchRate', label: '率', kind: 'r', num: 'matching', den: 'entries', note: 'エントリーに対して' },
 ];
-const YELLOW = '#ffff59';
-const RED = '2px solid #d32f2f';
+const INPUT_KEYS = ROWS.filter((r) => r.kind === 'n').map((r) => r.key);
+const RED = '2px solid var(--color-danger)';
 
-/** 実績(自動で取れるものだけ。ほかは null=空欄)。割合は 分子÷分母、分母が0なら0% */
-function actualOf(a: Actuals): Record<string, number | null> {
-  const r = (x: number, y: number) => (y ? x / y : 0);
-  const etCorps: number | null = null; // ET法人数の数え方が決まったらここへ(法人成約率=ET法人数÷商談数 は下で対応済み)
-  return {
-    etSites: null, multiRate: null, afterPassRate: null, etCorps,
-    corpRate: etCorps === null ? null : r(etCorps, a.meetings), validMeetings: null, validMeetingRate: null,
-    meetings: a.meetings,
-    meetingRate: r(a.meetings, a.preOk),
-    preOkCount: a.preOk,
-    preOkRate: r(a.preOk, a.tossUp),
-    tossUp: a.tossUp,
-    tossUpRate: r(a.tossUp, a.valid),
-    valid: a.valid,
-    validRate: r(a.valid, a.calls),
-    calls: a.calls,
-  };
+/** 件数(null=未入力あり)から全行の値を出す。率は分母が0/未入力なら、実績は0%・予算は空欄 */
+function fillRows(base: Record<string, number | null>, zeroRate: boolean): Record<string, number | null> {
+  const out: Record<string, number | null> = { ...base };
+  for (const r of ROWS) {
+    if (r.kind === 'sum') {
+      const vs = r.parts.map((k) => out[k]);
+      out[r.key] = vs.every((v) => v === null || v === undefined) ? null : vs.reduce<number>((a, v) => a + (v ?? 0), 0);
+    } else if (r.kind === 'r') {
+      const n = out[r.num];
+      const d = out[r.den];
+      out[r.key] = n === null || n === undefined || d === null || d === undefined ? (zeroRate ? 0 : null) : d ? n / d : zeroRate ? 0 : null;
+    }
+  }
+  return out;
 }
 
 /** 小さな式の計算(eval は使わない)。R<n>/A<n> は n行目の指標/実績。失敗は null */
@@ -116,7 +118,28 @@ function evalExpr(src: string, ref: (kind: 'R' | 'A', n: number) => number | nul
   return bad || i < s.length || !Number.isFinite(v) ? null : v;
 }
 
-const fmt = (v: number | null, kind: 'n' | 'r') => (v === null ? '' : kind === 'r' ? `${(v * 100).toFixed(1)}%` : Math.round(v * 100) / 100 === Math.round(v) ? Math.round(v).toLocaleString('ja-JP') : v.toLocaleString('ja-JP', { maximumFractionDigits: 2 }));
+const fmt = (v: number | null | undefined, kind: 'n' | 'r' | 'sum') =>
+  v === null || v === undefined ? '' : kind === 'r' ? `${(v * 100).toFixed(1)}%` : Math.round(v * 100) / 100 === Math.round(v) ? Math.round(v).toLocaleString('ja-JP') : v.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+
+/** 部署の予算(手打ち・関数)を数字にそろえる。R<n>=n行目の予算(件数の行だけ)、A<n>=n行目の実績 */
+function resolveBudget(targets: Record<string, string>, actualRows: Record<string, number | null>): Record<string, number | null> {
+  const rowNo = (n: number) => ROWS[n - 1];
+  const at = (key: string, stack: string[] = []): number | null => {
+    if (stack.includes(key)) return null;
+    const raw = (targets[key] ?? '').trim();
+    if (!raw) return null;
+    if (raw.startsWith('=')) {
+      return evalExpr(raw.slice(1), (kind, m) => {
+        const row = rowNo(m);
+        if (!row) return null;
+        return kind === 'A' ? actualRows[row.key] ?? null : row.kind === 'n' ? at(row.key, [...stack, key]) : null;
+      });
+    }
+    const v = Number(raw.replace(/[,%]/g, ''));
+    return Number.isFinite(v) ? v : null;
+  };
+  return Object.fromEntries(INPUT_KEYS.map((k) => [k, at(k)]));
+}
 
 export function DeptMetricsPage() {
   const [period] = usePeriodMonth();
@@ -125,8 +148,22 @@ export function DeptMetricsPage() {
     queryFn: () => api.get<MetricsResponse>(`/department-summary/metrics?period=${period}`),
   });
   const depts = ['CH東', 'CH西', 'CT東'].map((n) => data?.departments.find((d) => d.name === n)).filter((d): d is NonNullable<typeof d> => !!d);
-  const sum = (f: (a: Actuals) => number) => depts.reduce((a, d) => a + f(d.actuals), 0);
-  const allActuals: Actuals = { calls: sum((a) => a.calls), valid: sum((a) => a.valid), tossUp: sum((a) => a.tossUp), preOk: sum((a) => a.preOk), meetings: sum((a) => a.meetings) };
+  // 各部署の実績と予算(直販ALL=3部署の合計。予算は1つでも入っていれば合計)
+  const cols = depts.map((d) => {
+    const act = fillRows(Object.fromEntries(INPUT_KEYS.map((k) => [k, d.actuals[k] ?? 0])), true);
+    const bud = fillRows(resolveBudget(d.targets, act), false);
+    return { d, act, bud };
+  });
+  const sumOf = (pick: (c: (typeof cols)[number]) => Record<string, number | null>, zero: boolean) =>
+    fillRows(
+      Object.fromEntries(INPUT_KEYS.map((k) => {
+        const vs = cols.map((c) => pick(c)[k]);
+        return [k, vs.every((v) => v === null) ? null : vs.reduce<number>((a, v) => a + (v ?? 0), 0)];
+      })),
+      zero,
+    );
+  const allAct = sumOf((c) => c.act, true);
+  const allBud = sumOf((c) => c.bud, false);
 
   return (
     <AppLayout>
@@ -138,15 +175,15 @@ export function DeptMetricsPage() {
           </div>
         </div>
         <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '0 0 10px', lineHeight: 1.6 }}>
-          指標は手打ち、または「=」で始まる関数(例 =R12*A4 / =A1/A4。R3=3行目の指標、A3=3行目の実績。割合の行は 95 と打つと 95%)。実績は取れるものだけ自動で入ります。
+          予算は件数の行だけ手打ち(または「=」で始まる関数 例 =R1*0.5。R3=3行目の予算、A3=3行目の実績)。率の行は自動計算です。実績はトス・アポ・ET実績の「部署」列で数えます。直販ALLは3部署の合計です。
         </p>
         {isLoading && <p style={{ fontSize: 12, color: 'var(--color-text-faint)' }}>読み込み中...</p>}
         {error && <p style={{ fontSize: 12, color: 'var(--color-danger)' }}>{error instanceof ApiError ? error.message : '読み込めませんでした'}</p>}
         {data && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>
-            <MetricTable title="直販ALL" deptKey="ALL" period={period} targets={data.allTargets} actuals={allActuals} />
-            {depts.map((d) => (
-              <MetricTable key={d.id} title={d.name} deptKey={d.id} period={period} targets={d.targets} actuals={d.actuals} />
+            <MetricTable title="直販ALL" deptKey="ALL" period={period} targets={null} budget={allBud} actual={allAct} />
+            {cols.map((c) => (
+              <MetricTable key={c.d.id} title={c.d.name} deptKey={c.d.id} period={period} targets={c.d.targets} budget={c.bud} actual={c.act} />
             ))}
           </div>
         )}
@@ -155,55 +192,44 @@ export function DeptMetricsPage() {
   );
 }
 
-function MetricTable({ title, deptKey, period, targets, actuals }: { title: string; deptKey: string; period: string; targets: Record<string, string>; actuals: Actuals }) {
-  const color = STORY_COLORS[title === '直販ALL' ? '直販ALL' : title];
-  const act = actualOf(actuals);
-
-  /** n行目の実績 / 指標(指標は手打ちの数字か関数。割合の行の数字だけは % として読む) */
-  const actualAt = (n: number) => act[ROWS[n - 1]?.key] ?? null;
-  const targetAt = (n: number, stack: number[] = []): number | null => {
-    const row = ROWS[n - 1];
-    if (!row || stack.includes(n)) return null;
-    const raw = (targets[row.key] ?? '').trim();
-    if (!raw) return null;
-    if (raw.startsWith('=')) {
-      return evalExpr(raw.slice(1), (kind, m) => (kind === 'A' ? actualAt(m) : targetAt(m, [...stack, n])));
-    }
-    const v = Number(raw.replace(/[,%]/g, ''));
-    if (!Number.isFinite(v)) return null;
-    return raw.endsWith('%') || row.kind === 'r' ? v / 100 : v;
-  };
-
+function MetricTable({ title, deptKey, period, targets, budget, actual }: { title: string; deptKey: string; period: string; targets: Record<string, string> | null; budget: Record<string, number | null>; actual: Record<string, number | null> }) {
+  const color = STORY_COLORS[title];
   const th: React.CSSProperties = { background: color.mid, fontSize: 14, fontWeight: 800, padding: '8px 10px', border: '1px solid var(--color-border-strong)', textAlign: 'center' };
   const td: React.CSSProperties = { fontSize: 13, fontWeight: 700, padding: 0, border: '1px solid var(--color-border-strong)', textAlign: 'center', height: 30 };
   return (
-    <table style={{ borderCollapse: 'collapse', width: 330, tableLayout: 'fixed', background: 'var(--color-surface)' }}>
+    <table style={{ borderCollapse: 'collapse', width: 400, tableLayout: 'fixed', background: 'var(--color-surface)' }}>
       <colgroup>
-        <col style={{ width: 130 }} />
+        <col style={{ width: 200 }} />
         <col style={{ width: 100 }} />
         <col style={{ width: 100 }} />
       </colgroup>
       <thead>
         <tr>
           <th style={{ ...th, textAlign: 'left' }}>{title === '直販ALL' ? '直販ALL' : `${title}部署`}</th>
-          <th style={th}>指標</th>
+          <th style={th}>予算</th>
           <th style={{ ...th, borderTop: RED, borderLeft: RED, borderRight: RED }}>実績</th>
         </tr>
       </thead>
       <tbody>
         {ROWS.map((r, i) => {
-          const bg = r.yellow ? YELLOW : undefined;
           const last = i === ROWS.length - 1;
+          const isRate = r.kind === 'r';
+          const bg = isRate ? 'var(--color-subtle)' : undefined;
+          const small = isRate && r.label === '率';
           return (
             <tr key={r.key}>
-              <td style={{ ...td, textAlign: 'left', padding: '0 8px', background: bg }}>
+              <td style={{ ...td, textAlign: 'left', padding: '0 8px', background: bg, fontWeight: small ? 400 : 700, fontSize: small ? 11 : 13 }} title={isRate ? r.note : undefined}>
                 <span style={{ fontSize: 10, color: 'var(--color-text-faint)', marginRight: 4, fontWeight: 400 }}>{i + 1}</span>
-                {r.label}
+                {r.kind === 'r' && r.label === '率' ? `率(${r.note})` : r.label}
               </td>
               <td style={{ ...td, background: bg }}>
-                <TargetCell period={period} deptKey={deptKey} rowKey={r.key} raw={targets[r.key] ?? ''} shown={fmt(targetAt(i + 1), r.kind)} bg={bg} />
+                {r.kind === 'n' && targets ? (
+                  <TargetCell period={period} deptKey={deptKey} rowKey={r.key} raw={targets[r.key] ?? ''} shown={fmt(budget[r.key], 'n')} bg={bg} />
+                ) : (
+                  fmt(budget[r.key], r.kind)
+                )}
               </td>
-              <td style={{ ...td, background: bg, borderLeft: RED, borderRight: RED, ...(last ? { borderBottom: RED } : {}) }}>{fmt(act[r.key] ?? null, r.kind)}</td>
+              <td style={{ ...td, background: bg, borderLeft: RED, borderRight: RED, ...(last ? { borderBottom: RED } : {}) }}>{fmt(actual[r.key], r.kind)}</td>
             </tr>
           );
         })}
