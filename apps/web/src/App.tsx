@@ -9,7 +9,6 @@ import { UsersAdminPage } from './pages/admin/UsersAdminPage';
 import { OrganizationsAdminPage } from './pages/admin/OrganizationsAdminPage';
 import { MastersAdminPage } from './pages/admin/MastersAdminPage';
 import { SummarySheetsPage } from './pages/SummarySheetsPage';
-import { StoryPage } from './pages/StoryPage';
 import { DeptMetricsPage } from './pages/DeptMetricsPage';
 import { TopSummaryPage } from './pages/TopSummaryPage';
 import { PersonalStatsPage } from './pages/personal-stats/PersonalStatsPage';
@@ -56,7 +55,6 @@ export function App() {
         <Route path="/deals" element={protect(<DealsListPage />)} />
         <Route path="/home" element={protect(<TopSummaryPage />)} />
         <Route path="/dept-metrics" element={protect(<DeptMetricsPage />)} />
-        <Route path="/story" element={protect(<StoryPage />)} />
         <Route path="/summary" element={protect(<SummarySheetsPage />)} />
         <Route path="/personal-stats" element={protect(<PersonalStatsPage />)} />
         <Route path="/chat" element={protect(<ChatPage />)} />
