@@ -52,7 +52,9 @@ export function MatchingPage() {
 
   const all = useMemo(() => data?.rows ?? [], [data]);
   const visible = useMemo(() => all.filter((r) => showDead || !DEAD_STATUS.includes(r.status)), [all, showDead]);
-  const count = (s: State | 'wait+none') => visible.filter((r) => (s === 'wait+none' ? r.state === 'wait' || r.state === 'none' : r.state === s)).length;
+  // 部署を選んだら、上のチップの件数もその部署だけの数にする(要望: エラー・待ちの数字を部署ごとにも見たい)
+  const scoped = useMemo(() => visible.filter((r) => !dept || r.dept === dept), [visible, dept]);
+  const count = (s: State | 'wait+none') => scoped.filter((r) => (s === 'wait+none' ? r.state === 'wait' || r.state === 'none' : r.state === s)).length;
   const depts = useMemo(() => [...new Set(all.map((r) => r.dept).filter(Boolean))].sort(), [all]);
   const rows = useMemo(() => {
     const kw = keyword.normalize('NFKC').toLowerCase().trim();
@@ -63,6 +65,21 @@ export function MatchingPage() {
         (!kw || [r.shop, r.cl, r.appNo, r.pointNo, r.status, r.error].some((v) => v.normalize('NFKC').toLowerCase().includes(kw))),
     );
   }, [visible, filter, dept, keyword]);
+
+  // 部署ごとの件数(エラー・待ち・済み)。行を押すとその部署で絞り込む
+  const byDept = useMemo(() => {
+    const m = new Map<string, { error: number; wait: number; done: number }>();
+    for (const r of visible) {
+      const k = r.dept || '(部署なし)';
+      const c = m.get(k) ?? { error: 0, wait: 0, done: 0 };
+      if (r.state === 'error') c.error++;
+      else if (r.state === 'done') c.done++;
+      else c.wait++;
+      m.set(k, c);
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ja'));
+  }, [visible]);
+  const deptTotal = byDept.reduce((a, [, c]) => ({ error: a.error + c.error, wait: a.wait + c.wait, done: a.done + c.done }), { error: 0, wait: 0, done: 0 });
 
   const stateStyle = (r: MatchRow) =>
     r.state === 'error'
@@ -147,7 +164,7 @@ export function MatchingPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-          {chip('all', 'すべて', visible.length)}
+          {chip('all', 'すべて', scoped.length)}
           {chip('error', 'エラー', count('error'), { bg: 'var(--color-danger-soft)', fg: 'var(--color-danger)' })}
           {chip('wait', 'マッチング待ち', count('wait+none'), { bg: 'var(--color-warning-soft)', fg: 'var(--color-warning)' })}
           {chip('done', 'マッチング済み', count('done'), { bg: 'var(--color-subtle)', fg: 'var(--color-text-muted)' })}
@@ -165,6 +182,44 @@ export function MatchingPage() {
             キャンセル・解約も表示
           </label>
         </div>
+
+        {byDept.length > 0 && (
+          <div style={{ overflowX: 'auto', margin: '8px 0' }}>
+            <table style={{ borderCollapse: 'collapse', fontSize: 12, minWidth: 340 }}>
+              <thead>
+                <tr style={{ color: 'var(--color-text-muted)' }}>
+                  <th style={{ textAlign: 'left', padding: '3px 12px 3px 0', fontWeight: 600 }}>部署</th>
+                  <th style={{ padding: '3px 10px', fontWeight: 600, color: 'var(--color-danger)' }}>エラー</th>
+                  <th style={{ padding: '3px 10px', fontWeight: 600, color: 'var(--color-warning)' }}>待ち</th>
+                  <th style={{ padding: '3px 10px', fontWeight: 600 }}>済み</th>
+                  <th style={{ padding: '3px 10px', fontWeight: 600 }}>合計</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byDept.map(([name, c]) => (
+                  <tr
+                    key={name}
+                    onClick={() => setDept((cur) => (cur === name ? '' : name))}
+                    style={{ cursor: 'pointer', background: dept === name ? 'var(--color-primary-soft)' : undefined, borderTop: '1px solid var(--color-border)' }}
+                  >
+                    <td style={{ padding: '3px 12px 3px 0' }}>{name}</td>
+                    <td style={{ textAlign: 'center', padding: '3px 10px', color: c.error ? 'var(--color-danger)' : 'var(--color-text-faint)', fontWeight: c.error ? 700 : 400 }}>{c.error}</td>
+                    <td style={{ textAlign: 'center', padding: '3px 10px' }}>{c.wait}</td>
+                    <td style={{ textAlign: 'center', padding: '3px 10px', color: 'var(--color-text-muted)' }}>{c.done}</td>
+                    <td style={{ textAlign: 'center', padding: '3px 10px', fontWeight: 600 }}>{c.error + c.wait + c.done}</td>
+                  </tr>
+                ))}
+                <tr style={{ borderTop: '2px solid var(--color-text)', fontWeight: 700 }}>
+                  <td style={{ padding: '3px 12px 3px 0' }}>合計</td>
+                  <td style={{ textAlign: 'center', padding: '3px 10px' }}>{deptTotal.error}</td>
+                  <td style={{ textAlign: 'center', padding: '3px 10px' }}>{deptTotal.wait}</td>
+                  <td style={{ textAlign: 'center', padding: '3px 10px' }}>{deptTotal.done}</td>
+                  <td style={{ textAlign: 'center', padding: '3px 10px' }}>{deptTotal.error + deptTotal.wait + deptTotal.done}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <DataTable
           roomy

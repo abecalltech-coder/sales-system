@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DealSyncService } from '../deals/deal-sync.service';
+import { CsvLite, mergeState, pickCsv, pk } from '../matching/matching.module';
 import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/utils/manual-keys.util';
 
 const POINT_KEY = '地点番号';
@@ -84,15 +85,29 @@ export class EtEntriesService implements OnApplicationBootstrap {
    * 案件管理の閲覧権限が無い人でもトップ画面の数字が出るように、権限判定の無い専用の口にする。
    */
   async summaryRows(periodMonth: string) {
-    const items = await this.prisma.etEntry.findMany({
-      where: { periodMonth, deletedAt: null },
-      select: { id: true, values: true },
-    });
+    const [items, csv] = await Promise.all([
+      this.prisma.etEntry.findMany({ where: { periodMonth, deletedAt: null }, select: { id: true, values: true } }),
+      this.prisma.matchingCsvRow.findMany(),
+    ]);
+    // マッチング実績に貼ったCSVでマッチング済み(マッチングOK日あり)かを地点ごとに判定する(要望: コード別のMCはCSVをもとに数える)
+    const lite: CsvLite[] = csv.map((c) => ({ contractCode: c.contractCode, applicationNo: c.applicationNo, supplyPointNo: c.supplyPointNo, values: (c.values ?? {}) as Record<string, string> }));
+    const byApp = new Map<string, CsvLite[]>();
+    for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
+    const idx = {
+      byCode: new Map(lite.map((c) => [c.contractCode, c])),
+      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
+      byApp,
+    };
     return {
+      csvCount: csv.length,
       items: items.map((r) => {
         const v = (r.values ?? {}) as Record<string, unknown>;
         const pick = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
-        return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日'), code: pick('投入コード') };
+        // ok=CSVでマッチング済み / ng=CSVに有るが未マッチング / none=CSVに該当なし(CSV未投入も含む)
+        const hit = csv.length ? pickCsv(v as Record<string, string>, idx).rows : [];
+        const st = mergeState(hit);
+        const csvMc: 'ok' | 'ng' | 'none' = st === 'none' ? 'none' : st === 'done' ? 'ok' : 'ng';
+        return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日'), code: pick('投入コード'), csvMc };
       }),
     };
   }

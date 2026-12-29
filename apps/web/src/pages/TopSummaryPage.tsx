@@ -30,6 +30,8 @@ interface StoryData {
   values: Record<string, { value: number; version: number }>;
 }
 interface SummaryRow {
+  /** マッチング実績のCSVでの判定(ok=マッチング済み/ng=未/none=CSVに無し) */
+  csvMc?: 'ok' | 'ng' | 'none';
   id: string;
   dept: string;
   status: string;
@@ -128,7 +130,8 @@ export function TopSummaryPage() {
       const status = norm(r.status);
       const isEt = status === 'ET';
       const isOk = isEt || status.includes('成約');
-      const isMc = r.mcOk.trim() !== '';
+      // コード別のMCはマッチング実績に貼ったCSVのマッチングOK日をもとにする(要望)。CSVに該当が無い地点だけ MCOK日で数える。上の部署別は従来どおり MCOK日
+      const isMc = mode === 'code' && r.csvMc && r.csvMc !== 'none' ? r.csvMc === 'ok' : r.mcOk.trim() !== '';
       if (!isOk && !isMc) continue;
       const point = norm(r.point);
       const id = point ? `p:${point}` : `r:${r.id}`;
@@ -273,7 +276,7 @@ export function TopSummaryPage() {
         <h2 style={{ fontSize: 15, fontWeight: 600, margin: '22px 0 8px' }}>コード別サマリー</h2>
         {renderTable(codeLines)}
         <p style={{ fontSize: 11, color: 'var(--color-text-faint)', margin: '8px 0 0', lineHeight: 1.7 }}>
-          上はET実績の「部署」列、下のコード別は「投入コード」(LCP9twIa=CH東/LHwmKZYk=CH西/L1mq54Hp=CT東)で分けて、ET実績を地点番号ごとに数えています(MC=MCOK日が入っている地点、ET=進捗がET、重説OK=進捗がET+成約)。予算の数字を押すと入力できます。進捗は実績÷予算(22日稼働が100%)です。
+          上はET実績の「部署」列、下のコード別は「投入コード」(LCP9twIa=CH東/LHwmKZYk=CH西/L1mq54Hp=CT東)で分けて、ET実績を地点番号ごとに数えています(MC=上は MCOK日が入っている地点、下のコード別はマッチング実績に貼ったCSVでマッチングOK日がある地点(CSVに無い地点だけ MCOK日)、ET=進捗がET、重説OK=進捗がET+成約)。予算の数字を押すと入力できます。進捗は実績÷予算(22日稼働が100%)です。
         </p>
       </div>
     </AppLayout>
