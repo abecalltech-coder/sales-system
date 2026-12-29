@@ -25,6 +25,13 @@ const dayOf = (v: unknown) => {
   return !t || /^0+([-/]0+)*$/.test(t) || t === '-' ? '' : t;
 };
 
+/** マッチングOK日の文字から月(YYYY-MM)。読めない・無しは空。「 / 」でつないだ複数日は呼び出し側で1つずつ渡す */
+export function monthOfDay(v: unknown): string {
+  const t = dayOf(v).normalize('NFKC');
+  const m = t.match(/(\d{4})\D(\d{1,2})/);
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `${m[1]}-${m[2].padStart(2, '0')}` : '';
+}
+
 /** CSVから保存する見出し(これ以外は捨てる=大きなCSVでも軽く保つ) */
 export const KEEP_HEADERS = [
   '契約コード', '申込書番号', '供給地点特定番号', '申込ステイタス', '申込日', 'マッチングOK日', 'スイッチング予定日',

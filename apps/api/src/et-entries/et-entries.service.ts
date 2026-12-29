@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DealSyncService } from '../deals/deal-sync.service';
-import { CsvLite, mergeState, pickCsv, pk } from '../matching/matching.module';
+import { CsvLite, mergeState, monthOfDay, pickCsv, pk } from '../matching/matching.module';
 import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/utils/manual-keys.util';
 
 const POINT_KEY = '地点番号';
@@ -110,6 +110,34 @@ export class EtEntriesService implements OnApplicationBootstrap {
         return { id: r.id, dept: pick('部署'), status: pick('進捗'), point: pick('地点番号'), mcOk: pick('MCOK日'), code: pick('投入コード'), csvMc };
       }),
     };
+  }
+
+  /**
+   * 「過去含む」のマッチング数(要望): ET日の月に関係なく、CSVのマッチングOK日が指定の月にある地点を返す。
+   * 全月のET実績(行の中身は返さず部署・コード・地点番号だけ)をCSVと同じ突き合わせで見る。
+   */
+  async matchedInMonth(month: string) {
+    const [items, csv] = await Promise.all([
+      this.prisma.etEntry.findMany({ where: { deletedAt: null }, select: { id: true, values: true } }),
+      this.prisma.matchingCsvRow.findMany(),
+    ]);
+    const lite: CsvLite[] = csv.map((c) => ({ contractCode: c.contractCode, applicationNo: c.applicationNo, supplyPointNo: c.supplyPointNo, values: (c.values ?? {}) as Record<string, string> }));
+    const byApp = new Map<string, CsvLite[]>();
+    for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
+    const idx = {
+      byCode: new Map(lite.map((c) => [c.contractCode, c])),
+      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
+      byApp,
+    };
+    const out: { id: string; dept: string; code: string; point: string }[] = [];
+    for (const r of items) {
+      const v = (r.values ?? {}) as Record<string, unknown>;
+      const hit = pickCsv(v as Record<string, string>, idx).rows;
+      if (!hit.some((h) => monthOfDay(h.values['マッチングOK日']) === month)) continue;
+      const pick = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
+      out.push({ id: r.id, dept: pick('部署'), code: pick('投入コード'), point: pick('地点番号') });
+    }
+    return { csvCount: csv.length, items: out };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { etMonthOf, CsvLite, mergeState, pickCsv, stateOf } from './matching.module';
+import { monthOfDay, etMonthOf, CsvLite, mergeState, pickCsv, stateOf } from './matching.module';
 
 const c = (code: string, app: string, values: Record<string, string> = {}, point = ''): CsvLite => ({ contractCode: code, applicationNo: app, supplyPointNo: point, values });
 const index = (rows: CsvLite[]) => {
@@ -39,5 +39,15 @@ describe('etMonthOf(ET日の月)', () => {
     expect(etMonthOf('12/15', '2026-12')).toBe('2026-12');
     expect(etMonthOf('', '2026-12')).toBe('');
     expect(etMonthOf('-', '2026-12')).toBe('');
+  });
+});
+
+describe('monthOfDay', () => {
+  it('マッチングOK日から月を取り出す', () => {
+    expect(monthOfDay('2026-12-28')).toBe('2026-12');
+    expect(monthOfDay('2026/1/5')).toBe('2026-01');
+    expect(monthOfDay('0000-00-00')).toBe('');
+    expect(monthOfDay('-')).toBe('');
+    expect(monthOfDay('')).toBe('');
   });
 });

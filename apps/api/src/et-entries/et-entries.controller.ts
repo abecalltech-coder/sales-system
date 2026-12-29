@@ -38,6 +38,12 @@ export class EtEntriesController {
     return this.service.summaryRows(q.periodMonth);
   }
 
+  /** トップ画面「過去含む」用: 指定の月にマッチングした地点(ET日の月は問わない) */
+  @Get('matching-summary')
+  matchingSummary(@Query() q: MonthQuery) {
+    return this.service.matchedInMonth(q.periodMonth);
+  }
+
   @RequirePermissions({ resource: 'deal', action: 'view' })
   @Get()
   list(@Query() q: MonthQuery) {
