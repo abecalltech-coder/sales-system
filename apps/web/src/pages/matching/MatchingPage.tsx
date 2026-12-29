@@ -6,6 +6,7 @@ import { api, ApiError } from '../../lib/api';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { usePeriodMonth } from '../../lib/usePeriodMonth';
 import { parseDelimited } from '../../lib/csvParse';
+import { todayKeyJst } from '../personal-stats/apStats';
 
 /**
  * マッチング実績(要望): ET実績の地点ごとに、毎日貼るCSVと突き合わせてマッチング状況を見る。
@@ -44,6 +45,92 @@ interface MatchResponse {
 const DEAD_STATUS = ['契約キャンセル', '通常解約', '強制解約', '契約確認コールNG'];
 
 const STATE_LABEL: Record<State, string> = { error: 'エラー', wait: '待ち', none: 'CSVに無し', done: '済み' };
+
+/** マッチングOK日の文字から日付(YYYY-MM-DD)を取り出す。「 / 」でつないだ複数日付は一番新しい日を使う */
+function matchDayKey(v: string): string {
+  const keys = [...v.normalize('NFKC').matchAll(/(\d{4})\D(\d{1,2})\D(\d{1,2})/g)].map((m) => `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`);
+  return keys.length ? keys.sort()[keys.length - 1] : '';
+}
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+/** 「12/28(日)」と「昨日」などの表示 */
+function dayLabel(key: string, today: string) {
+  const [y, m, d] = key.split('-').map(Number);
+  const wd = WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const [ty, tm, td] = today.split('-').map(Number);
+  const diff = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / 86400000);
+  const rel = diff === 0 ? '今日' : diff === 1 ? '昨日' : diff > 1 ? `${diff}日前` : '';
+  return { short: `${m}/${d}`, full: `${m}/${d}(${wd})`, rel };
+}
+
+/** マッチング済みを、マッチングOK日の新しい順に日付ごとにまとめて見せる(要望: どの案件がいつマッチングしたか直感的に) */
+function DoneByDate({ rows }: { rows: MatchRow[] }) {
+  const [pick, setPick] = useState('');
+  const today = todayKeyJst();
+  const groups = useMemo(() => {
+    const m = new Map<string, MatchRow[]>();
+    for (const r of rows) {
+      const k = matchDayKey(r.matchDay);
+      m.set(k, [...(m.get(k) ?? []), r]);
+    }
+    // 日付不明(空のキー)は一番下
+    return [...m.entries()].sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : b[0].localeCompare(a[0])));
+  }, [rows]);
+  const strip = groups.filter(([k]) => k).slice(0, 14);
+  const shown = pick ? groups.filter(([k]) => k === pick) : groups;
+  return (
+    <div>
+      {strip.length > 0 && (
+        <>
+          <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 6 }}>直近のマッチング日(押すとその日だけ表示)</div>
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6, marginBottom: 10 }}>
+            {strip.map(([k, list]) => {
+              const on = pick === k;
+              return (
+                <button
+                  key={k}
+                  onClick={() => setPick(on ? '' : k)}
+                  style={{ flex: '0 0 auto', minWidth: 58, padding: '6px 8px', textAlign: 'center', borderRadius: 8, background: 'var(--color-surface)', border: on ? '2px solid var(--color-primary)' : '1px solid var(--color-border-strong)' }}
+                >
+                  <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{dayLabel(k, today).short}</div>
+                  <div style={{ fontSize: 16, fontWeight: 600 }}>{list.length}</div>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {shown.length === 0 && <p style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>マッチング済みの案件はありません</p>}
+      {shown.map(([k, list]) => {
+        const lb = k ? dayLabel(k, today) : null;
+        return (
+          <section key={k || 'none'} style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '0 0 6px' }}>
+              <span style={{ fontSize: 15, fontWeight: 600 }}>{lb ? lb.full : '日付不明'}</span>
+              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                {list.length}件{lb?.rel ? ` ・ ${lb.rel}` : ''}
+              </span>
+            </div>
+            <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden' }}>
+              {list.map((r, i) => (
+                <div key={r.id} style={{ padding: '8px 12px', borderTop: i ? '1px solid var(--color-border)' : undefined }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 600 }}>{r.shop || '(店舗名なし)'}</span>
+                    <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 999, background: 'var(--color-success-soft)', color: 'var(--color-success)', whiteSpace: 'nowrap' }}>
+                      {lb ? `${lb.short} 済` : '済'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                    {[r.dept, r.cl, r.appNo, r.switchDay ? `スイッチング ${r.switchDay}` : ''].filter(Boolean).join(' ・ ')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 export function MatchingPage() {
   const queryClient = useQueryClient();
@@ -122,6 +209,15 @@ export function MatchingPage() {
       headerBackground: '#073763',
     },
     text('shop', '店舗名', 180),
+    {
+      key: 'matchDay',
+      label: 'マッチングOK日',
+      width: 110,
+      render: (r) => (r.matchDay ? <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>{r.matchDay}</span> : <span />),
+      copyValue: (r) => r.matchDay,
+      headerColor: '#fff',
+      headerBackground: '#073763',
+    },
     text('dept', '部署', 90),
     text('cl', 'CL', 90),
     text('appNo', '申込番号', 130),
@@ -130,7 +226,6 @@ export function MatchingPage() {
     text('status', '申込ステイタス', 140),
     text('error', 'エラー内容', 170),
     text('abolishDay', '廃止申請日', 100),
-    text('matchDay', 'マッチングOK日', 110),
     text('switchDay', 'スイッチング予定日', 120),
   ];
 
@@ -236,6 +331,9 @@ export function MatchingPage() {
           </div>
         )}
 
+        {filter === 'done' ? (
+          <DoneByDate rows={rows} />
+        ) : (
         <DataTable
           roomy
           tableKey="matching"
@@ -249,8 +347,9 @@ export function MatchingPage() {
           getRowId={(r) => r.id}
           plainGutter
           rowStyle={(r) => (r.state === 'done' ? { background: 'var(--color-subtle)', color: 'var(--color-text-faint)' } : r.state === 'error' ? { background: 'var(--color-danger-soft)' } : undefined)}
-          mobileCard={{ title: 'shop', badge: 'state', meta: ['appNo', 'status', 'error', 'switchDay', 'matchDay'] }}
+          mobileCard={{ title: 'shop', badge: 'state', meta: ['matchDay', 'appNo', 'status', 'error', 'switchDay'] }}
         />
+        )}
       </div>
       {importOpen && <ImportModal onClose={() => setImportOpen(false)} onDone={() => queryClient.invalidateQueries({ queryKey: ['matching'] })} />}
     </AppLayout>
