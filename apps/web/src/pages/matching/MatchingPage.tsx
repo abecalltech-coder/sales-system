@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppLayout } from '../../components/AppLayout';
 import { DataTable, Column } from '../../components/DataTable';
 import { api, ApiError } from '../../lib/api';
+import { MonthSwitcher } from '../../components/MonthSwitcher';
+import { usePeriodMonth } from '../../lib/usePeriodMonth';
 import { parseDelimited } from '../../lib/csvParse';
 
 /**
@@ -14,6 +16,8 @@ type State = 'error' | 'wait' | 'none' | 'done';
 interface MatchRow {
   id: string;
   month: string;
+  /** ET日の月(YYYY-MM)。月ごとに見る区分。ET日が無い・読めないときは空 */
+  etMonth: string;
   state: State;
   ambiguous: boolean;
   shop: string;
@@ -46,12 +50,18 @@ export function MatchingPage() {
   const { data, isLoading } = useQuery({ queryKey: ['matching'], queryFn: () => api.get<MatchResponse>('/matching') });
   const [filter, setFilter] = useState<'all' | State>('all');
   const [showDead, setShowDead] = useState(false);
+  // 月ごとに見る(要望: 区分はET日の月)。全月にするとET日が無い案件も出る
+  const [periodMonth] = usePeriodMonth();
+  const [allMonths, setAllMonths] = useState(false);
   const [dept, setDept] = useState('');
   const [keyword, setKeyword] = useState('');
   const [importOpen, setImportOpen] = useState(false);
 
   const all = useMemo(() => data?.rows ?? [], [data]);
-  const visible = useMemo(() => all.filter((r) => showDead || !DEAD_STATUS.includes(r.status)), [all, showDead]);
+  const visible = useMemo(
+    () => all.filter((r) => (showDead || !DEAD_STATUS.includes(r.status)) && (allMonths || r.etMonth === periodMonth)),
+    [all, showDead, allMonths, periodMonth],
+  );
   // 部署を選んだら、上のチップの件数もその部署だけの数にする(要望: エラー・待ちの数字を部署ごとにも見たい)
   const scoped = useMemo(() => visible.filter((r) => !dept || r.dept === dept), [visible, dept]);
   const count = (s: State | 'wait+none') => scoped.filter((r) => (s === 'wait+none' ? r.state === 'wait' || r.state === 'none' : r.state === s)).length;
@@ -149,6 +159,7 @@ export function MatchingPage() {
         <div className="page-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <h1 className="page-title">マッチング実績</h1>
+            {!allMonths && <MonthSwitcher />}
             <span style={{ fontSize: 12, color: 'var(--color-text-faint)' }}>
               {data?.importedAt ? `CSV更新: ${new Date(data.importedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}(${data.csvCount.toLocaleString()}件)` : 'CSVはまだ貼られていません'}
             </span>
@@ -177,6 +188,10 @@ export function MatchingPage() {
             ))}
           </select>
           <input placeholder="店舗名・申込番号などで検索" value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ padding: 6, fontSize: 13, width: 220 }} />
+          <label style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <input type="checkbox" checked={allMonths} onChange={(e) => setAllMonths(e.target.checked)} />
+            全月(ET日なしも)
+          </label>
           <label style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
             <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
             キャンセル・解約も表示

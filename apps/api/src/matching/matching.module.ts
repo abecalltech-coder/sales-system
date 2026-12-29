@@ -9,6 +9,16 @@ import { RequirePermissions } from '../common/decorators/permissions.decorator';
 export const nz = (v: unknown) => (typeof v === 'string' ? v.normalize('NFKC').replace(/\s+/g, '').trim() : '');
 /** 地点番号は数字だけで比べる(ハイフン・空白・全角の違いを無視) */
 export const pk = (v: unknown) => nz(v).replace(/\D/g, '');
+/** ET日 → "YYYY-MM"(月ごとに見る区分。要望: 分ける区分はET日)。年が無い「12/15」はシートの月の年で読む。読めなければ空 */
+export function etMonthOf(v: unknown, sheetMonth: string): string {
+  if (typeof v !== 'string') return '';
+  const t = v.normalize('NFKC');
+  const full = t.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  const short = t.match(/(\d{1,2})\D+(\d{1,2})/);
+  const [y, m] = full ? [full[1], full[2]] : short ? [sheetMonth.slice(0, 4), short[1]] : ['', ''];
+  const mm = Number(m);
+  return y && mm >= 1 && mm <= 12 ? `${y}-${String(mm).padStart(2, '0')}` : '';
+}
 /** "0000-00-00" や "-" は空と同じ */
 const dayOf = (v: unknown) => {
   const t = nz(v);
@@ -137,6 +147,7 @@ class MatchingService {
         return {
           id: e.id,
           month: e.periodMonth,
+          etMonth: etMonthOf(v['ET日'], e.periodMonth),
           state,
           ambiguous,
           shop: v['店舗名'] ?? '',
