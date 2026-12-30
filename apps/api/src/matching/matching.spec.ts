@@ -1,4 +1,4 @@
-import { pointIndex, monthOfDay, etMonthOf, CsvLite, mergeState, pickCsv, stateOf } from './matching.module';
+import { carryError, pointIndex, monthOfDay, etMonthOf, CsvLite, mergeState, pickCsv, stateOf } from './matching.module';
 
 const c = (code: string, app: string, values: Record<string, string> = {}, point = ''): CsvLite => ({ contractCode: code, applicationNo: app, supplyPointNo: point, values });
 const index = (rows: CsvLite[]) => {
@@ -61,5 +61,22 @@ describe('pointIndex(地点番号が重複したとき)', () => {
     const a = c('EC3', 'A3', { 申込ステイタス: '契約中', 申込日: '2026-01-01' }, '0020002');
     const b = c('EC4', 'A4', { 申込ステイタス: '契約中', 申込日: '2026-05-01' }, '0020002');
     expect(pointIndex([b, a]).get('0020002')?.contractCode).toBe('EC4');
+  });
+  it('エラー内容の引き継ぎ: エラーが消えても前回の内容を残し、同じ内容なら最初に見た日時を保つ', () => {
+    const t0 = new Date('2026-12-28T10:00:00Z');
+    const t1 = new Date('2026-12-29T10:00:00Z');
+    const E = 'マッチングエラー内容(廃止エラー)';
+    // 初回(前回なし)でエラー → 記録
+    expect(carryError(undefined, c('A', 'X', { [E]: '名義不一致' }), t0)).toEqual({ lastError: '名義不一致', lastErrorAt: t0 });
+    // 初回でエラー無し → 空
+    expect(carryError(undefined, c('A', 'X'), t0)).toEqual({ lastError: '', lastErrorAt: null });
+    // 次の貼り付けでエラーが消えた(「-」も無し扱い) → 前回の内容と日時を残す
+    const prev = { values: {}, lastError: '名義不一致', lastErrorAt: t0 };
+    expect(carryError(prev, c('A', 'X', { [E]: '-' }), t1)).toEqual({ lastError: '名義不一致', lastErrorAt: t0 });
+    // 同じエラーが続く → 日時は最初のまま / 別のエラーに変わった → 日時を更新
+    expect(carryError(prev, c('A', 'X', { [E]: '名義不一致' }), t1).lastErrorAt).toBe(t0);
+    expect(carryError(prev, c('A', 'X', { [E]: '番号不一致' }), t1)).toEqual({ lastError: '番号不一致', lastErrorAt: t1 });
+    // この機能より前に貼った行(記録なし)は、前回貼った時点のエラー内容から始める
+    expect(carryError({ values: { [E]: '名義不一致' }, lastError: '', lastErrorAt: null }, c('A', 'X'), t1)).toEqual({ lastError: '名義不一致', lastErrorAt: t1 });
   });
 });

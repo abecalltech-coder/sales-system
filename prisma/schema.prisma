@@ -1428,6 +1428,9 @@ model MatchingCsvRow {
   supplyPointNo String  @default("") // 供給地点特定番号
   values       Json     @default("{}") // { "<CSV見出し(NFKC)>": string }
   importedAt   DateTime @default(now())
+  // 直近に見たエラー内容(貼り直しても引き継ぐ。要望: エラー修正後の再申請待ちを見分ける)。エラーが一度も無ければ空
+  lastError    String   @default("")
+  lastErrorAt  DateTime? // その内容を最初に見た貼り付けの日時
 
   @@index([applicationNo])
   @@index([supplyPointNo])

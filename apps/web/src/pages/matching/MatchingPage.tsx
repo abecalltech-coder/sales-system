@@ -29,6 +29,9 @@ interface MatchRow {
   etDay: string;
   status: string;
   error: string;
+  /** エラーだった履歴があり、いまはエラー無し・OK日無し(修正して再申請した後の待ち) */
+  fixed?: boolean;
+  lastError?: string;
   abolishDay: string;
   switchDay: string;
   matchDay: string;
@@ -50,9 +53,14 @@ const STATE_LABEL: Record<State, string> = { error: 'エラー', wait: '待ち',
  * 実データでは、エラーの案件の廃止申請日はエラーになった日と同じか少し前(最初に申請した日)で、修正後の再申請日ではなかった。
  * 申請前=廃止申請日が空(獲得後、まだ申請していない/申請前に止まっているエラー)、申請後=廃止申請日あり。
  */
-const phaseOf = (r: MatchRow): 'pre' | 'filed' => (r.abolishDay ? 'filed' : 'pre');
+const phaseOf = (r: MatchRow): 'pre' | 'filed' | 'fixed' => (r.state === 'wait' && r.fixed ? 'fixed' : r.abolishDay ? 'filed' : 'pre');
+/** 修正後の再申請待ち=前に貼ったCSVでエラーだった案件が、いまはエラー無し・OK日無し(要望。履歴は貼るたびに残す) */
 const stateLabel = (r: MatchRow) =>
-  r.state === 'error' ? (phaseOf(r) === 'pre' ? 'エラー(申請前)' : 'エラー(申請後)') : r.state === 'wait' ? (phaseOf(r) === 'pre' ? '申請前' : '申請済み待ち') : STATE_LABEL[r.state];
+  r.state === 'error'
+    ? phaseOf(r) === 'pre' ? 'エラー(申請前)' : 'エラー(申請後)'
+    : r.state === 'wait'
+      ? phaseOf(r) === 'fixed' ? '修正後の再申請待ち' : phaseOf(r) === 'pre' ? '申請前' : '申請済み待ち'
+      : STATE_LABEL[r.state];
 
 /** マッチングOK日の文字から日付(YYYY-MM-DD)を取り出す。「 / 」でつないだ複数日付は一番新しい日を使う */
 function matchDayKey(v: string): string {
@@ -200,7 +208,7 @@ export function MatchingPage() {
   const [periodMonth] = usePeriodMonth();
   const [allMonths, setAllMonths] = useState(false);
   const [dept, setDept] = useState('');
-  const [phase, setPhase] = useState<'' | 'pre' | 'filed'>('');
+  const [phase, setPhase] = useState<'' | 'pre' | 'filed' | 'fixed'>('');
   const [keyword, setKeyword] = useState('');
   const [importOpen, setImportOpen] = useState(false);
 
@@ -289,7 +297,16 @@ export function MatchingPage() {
     text('pointNo', '地点番号', 170),
     text('etDay', 'ET日', 70),
     text('status', '申込ステイタス', 140),
-    text('error', 'エラー内容', 170),
+    {
+      key: 'error',
+      label: 'エラー内容',
+      width: 170,
+      // 修正後の再申請待ちは、直す前のエラー内容を「前回:」で薄く出す
+      render: (r) => (r.error ? <span>{r.error}</span> : r.fixed && r.lastError ? <span style={{ color: 'var(--color-text-faint)' }}>前回: {r.lastError}</span> : <span />),
+      copyValue: (r) => r.error || (r.fixed && r.lastError ? `前回: ${r.lastError}` : ''),
+      headerColor: '#fff',
+      headerBackground: '#073763',
+    },
     text('abolishDay', '廃止申請日', 100),
     text('switchDay', 'スイッチング予定日', 120),
   ];
@@ -349,10 +366,11 @@ export function MatchingPage() {
               </option>
             ))}
           </select>
-          <select value={phase} onChange={(e) => setPhase(e.target.value as '' | 'pre' | 'filed')} style={{ fontSize: 12 }}>
+          <select value={phase} onChange={(e) => setPhase(e.target.value as '' | 'pre' | 'filed' | 'fixed')} style={{ fontSize: 12 }}>
             <option value="">廃止申請: すべて</option>
             <option value="pre">申請前(廃止申請日なし)</option>
             <option value="filed">申請後(廃止申請日あり)</option>
+            <option value="fixed">修正後の再申請待ち</option>
           </select>
           <input placeholder="店舗名・申込番号などで検索" value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ padding: 6, fontSize: 13, width: 220 }} />
           <label style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>

@@ -47,6 +47,9 @@ export interface CsvLite {
   applicationNo: string;
   supplyPointNo: string;
   values: Record<string, string>;
+  /** 直近に見たエラー内容(貼り直しても引き継ぐ。無ければ空) */
+  lastError?: string;
+  lastErrorAt?: Date | null;
 }
 
 /** 解約・キャンセル系(地点番号が重複したとき、生きている契約を優先するため) */
@@ -65,6 +68,29 @@ export function pointIndex(lite: CsvLite[]): Map<string, CsvLite> {
     if (!cur || score(c) > score(cur) || (score(c) === score(cur) && nz(c.values['申込日']) > nz(cur.values['申込日']))) m.set(k, c);
   }
   return m;
+}
+
+/** いまのエラー内容(「-」は無し) */
+export const errOf = (c: { values: Record<string, string> }) => {
+  const e = nz(c.values['マッチングエラー内容(廃止エラー)']);
+  return e === '-' ? '' : e;
+};
+
+/**
+ * 貼り直すとき、前回までの「直近のエラー内容」を引き継ぐ(要望: エラー修正後の再申請待ちを見分ける)。
+ * いまエラーあり=その内容(前回と同じ内容なら最初に見た日時を保つ) / いまエラー無し=前回までの内容をそのまま残す。
+ * 前回の記録が無い行(この機能の前に貼った行)は、前回貼った時点のエラー内容から始める。
+ */
+export function carryError(
+  prev: { values: Record<string, string>; lastError: string; lastErrorAt: Date | null } | undefined,
+  cur: CsvLite,
+  now: Date,
+): { lastError: string; lastErrorAt: Date | null } {
+  const before = prev ? prev.lastError || errOf(prev) : '';
+  const beforeAt = prev ? prev.lastErrorAt ?? (before ? now : null) : null;
+  const err = errOf(cur);
+  if (err) return { lastError: err, lastErrorAt: err === before ? beforeAt : now };
+  return { lastError: before, lastErrorAt: before ? beforeAt : null };
 }
 
 /** CSVの1行から状態を決める。マッチングOK日あり=済み / エラー内容あり=エラー / それ以外=待ち */
@@ -122,8 +148,21 @@ class MatchingService {
       out.set(code, { contractCode: code, applicationNo: nz(values['申込書番号']).toUpperCase(), supplyPointNo: nz(values['供給地点特定番号']), values });
     }
     if (out.size === 0) throw new BadRequestException('契約コード・申込書番号の列が見つかりません。見出し行ごと貼ってください');
-    const data = [...out.values()].map((c) => ({ ...c, values: c.values as Prisma.InputJsonValue }));
     const now = new Date();
+    // 前回のエラー内容を引き継ぐ(全件入れ直しの前に読む)
+    const old = new Map(
+      (await this.prisma.matchingCsvRow.findMany({ select: { contractCode: true, values: true, lastError: true, lastErrorAt: true } })).map((o) => [
+        o.contractCode,
+        { values: (o.values ?? {}) as Record<string, string>, lastError: o.lastError, lastErrorAt: o.lastErrorAt },
+      ]),
+    );
+    const data = [...out.values()].map((c) => ({
+      contractCode: c.contractCode,
+      applicationNo: c.applicationNo,
+      supplyPointNo: c.supplyPointNo,
+      values: c.values as Prisma.InputJsonValue,
+      ...carryError(old.get(c.contractCode), c, now),
+    }));
     await this.prisma.$transaction([
       this.prisma.matchingCsvRow.deleteMany({}),
       ...Array.from({ length: Math.ceil(data.length / 1000) }, (_, i) =>
@@ -140,7 +179,7 @@ class MatchingService {
       this.prisma.etEntry.findMany({ where: { deletedAt: null }, select: { id: true, periodMonth: true, values: true } }),
       this.prisma.matchingCsvRow.findMany(),
     ]);
-    const lite: CsvLite[] = csv.map((c) => ({ contractCode: c.contractCode, applicationNo: c.applicationNo, supplyPointNo: c.supplyPointNo, values: (c.values ?? {}) as Record<string, string> }));
+    const lite: CsvLite[] = csv.map((c) => ({ contractCode: c.contractCode, applicationNo: c.applicationNo, supplyPointNo: c.supplyPointNo, values: (c.values ?? {}) as Record<string, string>, lastError: c.lastError, lastErrorAt: c.lastErrorAt }));
     const byApp = new Map<string, CsvLite[]>();
     for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
     const idx = {
@@ -183,6 +222,9 @@ class MatchingService {
           etDay: v['ET日'] ?? '',
           status: cv('申込ステイタス'),
           error: ambiguous ? '' : nz(cv('マッチングエラー内容(廃止エラー)')) === '-' ? '' : cv('マッチングエラー内容(廃止エラー)'),
+          // エラーだった履歴があり、いまはエラー無し・OK日無し=エラーを直して再申請した後の待ち(要望)
+          fixed: state === 'wait' && hit.some((h) => !!h.lastError && stateOf(h) !== 'done'),
+          lastError: state === 'wait' ? hit.filter((h) => stateOf(h) !== 'done').map((h) => h.lastError).find(Boolean) ?? '' : '',
           abolishDay: dayOf(cv('廃止申請日')),
           switchDay: dayOf(cv('スイッチング予定日')),
           matchDay: ambiguous ? hit.map((h) => dayOf(h.values['マッチングOK日'])).filter(Boolean).join(' / ') : dayOf(cv('マッチングOK日')),
