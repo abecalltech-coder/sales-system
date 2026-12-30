@@ -132,6 +132,57 @@ function DoneByDate({ rows }: { rows: MatchRow[] }) {
   );
 }
 
+/** 日ごとのマッチング件数(要望: いつ何件マッチングしたかを、いつでも上に出す)。日を押すとその日の案件名を下に出す */
+function DailyMatches({ rows }: { rows: MatchRow[] }) {
+  const [pick, setPick] = useState('');
+  const today = todayKeyJst();
+  const groups = useMemo(() => {
+    const m = new Map<string, MatchRow[]>();
+    for (const r of rows) {
+      const k = matchDayKey(r.matchDay);
+      if (k) m.set(k, [...(m.get(k) ?? []), r]);
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 14);
+  }, [rows]);
+  if (groups.length === 0) return null;
+  const sel = groups.find(([k]) => k === pick);
+  return (
+    <div style={{ margin: '4px 0 12px' }}>
+      <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 6 }}>日ごとのマッチング件数(日を押すと案件名を表示)</div>
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6 }}>
+        {groups.map(([k, list]) => {
+          const on = pick === k;
+          const lb = dayLabel(k, today);
+          return (
+            <button
+              key={k}
+              onClick={() => setPick(on ? '' : k)}
+              aria-pressed={on}
+              style={{ flex: '0 0 auto', minWidth: 62, padding: '6px 8px', textAlign: 'center', borderRadius: 8, background: 'var(--color-surface)', border: on ? '2px solid var(--color-primary)' : '1px solid var(--color-border-strong)' }}
+            >
+              <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{lb.full}</div>
+              <div style={{ fontSize: 16, fontWeight: 600 }}>{list.length}</div>
+            </button>
+          );
+        })}
+      </div>
+      {sel && (
+        <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden', maxWidth: 560, marginTop: 6 }}>
+          <div style={{ padding: '6px 12px', fontSize: 13, fontWeight: 600, borderBottom: '1px solid var(--color-border)' }}>
+            {dayLabel(sel[0], today).full} {sel[1].length}件{dayLabel(sel[0], today).rel ? ` ・ ${dayLabel(sel[0], today).rel}` : ''}
+          </div>
+          {sel[1].map((r, i) => (
+            <div key={r.id} style={{ padding: '7px 12px', borderTop: i ? '1px solid var(--color-border)' : undefined }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{r.shop || '(店舗名なし)'}</div>
+              <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{[r.dept, r.cl, r.appNo].filter(Boolean).join(' ・ ')}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MatchingPage() {
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ['matching'], queryFn: () => api.get<MatchResponse>('/matching') });
@@ -152,6 +203,10 @@ export function MatchingPage() {
   // 部署を選んだら、上のチップの件数もその部署だけの数にする(要望: エラー・待ちの数字を部署ごとにも見たい)
   const scoped = useMemo(() => visible.filter((r) => !dept || r.dept === dept), [visible, dept]);
   const count = (s: State | 'wait+none') => scoped.filter((r) => (s === 'wait+none' ? r.state === 'wait' || r.state === 'none' : r.state === s)).length;
+  const matchedAll = useMemo(
+    () => all.filter((r) => r.state === 'done' && (showDead || !DEAD_STATUS.includes(r.status)) && (!dept || r.dept === dept)),
+    [all, showDead, dept],
+  );
   const depts = useMemo(() => [...new Set(all.map((r) => r.dept).filter(Boolean))].sort(), [all]);
   const rows = useMemo(() => {
     const kw = keyword.normalize('NFKC').toLowerCase().trim();
@@ -268,6 +323,8 @@ export function MatchingPage() {
             CSVを貼り付けて更新
           </button>
         </div>
+
+        <DailyMatches rows={matchedAll} />
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
           {chip('all', 'すべて', scoped.length)}
