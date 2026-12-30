@@ -45,6 +45,14 @@ interface MatchResponse {
 const DEAD_STATUS = ['契約キャンセル', '通常解約', '強制解約', '契約確認コールNG'];
 
 const STATE_LABEL: Record<State, string> = { error: 'エラー', wait: '待ち', none: 'CSVに無し', done: '済み' };
+/**
+ * 廃止申請の前後(要望: エラーを「廃止申請日が入っているか」で分ける)。
+ * 実データでは、エラーの案件の廃止申請日はエラーになった日と同じか少し前(最初に申請した日)で、修正後の再申請日ではなかった。
+ * 申請前=廃止申請日が空(獲得後、まだ申請していない/申請前に止まっているエラー)、申請後=廃止申請日あり。
+ */
+const phaseOf = (r: MatchRow): 'pre' | 'filed' => (r.abolishDay ? 'filed' : 'pre');
+const stateLabel = (r: MatchRow) =>
+  r.state === 'error' ? (phaseOf(r) === 'pre' ? 'エラー(申請前)' : 'エラー(申請後)') : r.state === 'wait' ? (phaseOf(r) === 'pre' ? '申請前' : '申請済み待ち') : STATE_LABEL[r.state];
 
 /** マッチングOK日の文字から日付(YYYY-MM-DD)を取り出す。「 / 」でつないだ複数日付は一番新しい日を使う */
 function matchDayKey(v: string): string {
@@ -192,6 +200,7 @@ export function MatchingPage() {
   const [periodMonth] = usePeriodMonth();
   const [allMonths, setAllMonths] = useState(false);
   const [dept, setDept] = useState('');
+  const [phase, setPhase] = useState<'' | 'pre' | 'filed'>('');
   const [keyword, setKeyword] = useState('');
   const [importOpen, setImportOpen] = useState(false);
 
@@ -214,9 +223,10 @@ export function MatchingPage() {
       (r) =>
         (filter === 'all' || r.state === filter || (filter === 'wait' && r.state === 'none')) &&
         (!dept || r.dept === dept) &&
+        (!phase || r.state === 'done' || r.state === 'none' || phaseOf(r) === phase) &&
         (!kw || [r.shop, r.cl, r.appNo, r.pointNo, r.status, r.error].some((v) => v.normalize('NFKC').toLowerCase().includes(kw))),
     );
-  }, [visible, filter, dept, keyword]);
+  }, [visible, filter, dept, phase, keyword]);
 
   // 部署ごとの件数(エラー・待ち・済み)。行を押すとその部署で絞り込む
   const byDept = useMemo(() => {
@@ -255,11 +265,11 @@ export function MatchingPage() {
     {
       key: 'state',
       label: '状態',
-      width: 80,
+      width: 120,
       render: (r) => (
-        <span style={{ ...stateStyle(r), padding: '1px 8px', borderRadius: 999, fontWeight: 600 }}>{STATE_LABEL[r.state]}</span>
+        <span style={{ ...stateStyle(r), padding: '1px 8px', borderRadius: 999, fontWeight: 600, whiteSpace: 'nowrap' }}>{stateLabel(r)}</span>
       ),
-      copyValue: (r) => STATE_LABEL[r.state],
+      copyValue: (r) => stateLabel(r),
       headerColor: '#fff',
       headerBackground: '#073763',
     },
@@ -338,6 +348,11 @@ export function MatchingPage() {
                 {d}
               </option>
             ))}
+          </select>
+          <select value={phase} onChange={(e) => setPhase(e.target.value as '' | 'pre' | 'filed')} style={{ fontSize: 12 }}>
+            <option value="">廃止申請: すべて</option>
+            <option value="pre">申請前(廃止申請日なし)</option>
+            <option value="filed">申請後(廃止申請日あり)</option>
           </select>
           <input placeholder="店舗名・申込番号などで検索" value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ padding: 6, fontSize: 13, width: 220 }} />
           <label style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
