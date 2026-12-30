@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DealSyncService } from '../deals/deal-sync.service';
-import { CsvLite, mergeState, monthOfDay, pickCsv, pk } from '../matching/matching.module';
+import { CsvLite, mergeState, monthOfDay, pickCsv, pk, pointIndex } from '../matching/matching.module';
 import { addManualKeys, manualKeySet, normStore, StoreQueue } from '../common/utils/manual-keys.util';
 
 const POINT_KEY = '地点番号';
@@ -95,7 +95,7 @@ export class EtEntriesService implements OnApplicationBootstrap {
     for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
     const idx = {
       byCode: new Map(lite.map((c) => [c.contractCode, c])),
-      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
+      byPoint: pointIndex(lite),
       byApp,
     };
     return {
@@ -126,7 +126,7 @@ export class EtEntriesService implements OnApplicationBootstrap {
     for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
     const idx = {
       byCode: new Map(lite.map((c) => [c.contractCode, c])),
-      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
+      byPoint: pointIndex(lite),
       byApp,
     };
     const out: { id: string; dept: string; code: string; point: string }[] = [];

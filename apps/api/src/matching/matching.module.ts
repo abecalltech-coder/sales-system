@@ -49,6 +49,24 @@ export interface CsvLite {
   values: Record<string, string>;
 }
 
+/** 解約・キャンセル系(地点番号が重複したとき、生きている契約を優先するため) */
+const DEAD = ['契約キャンセル', '通常解約', '強制解約', '契約確認コールNG'];
+/**
+ * 供給地点特定番号 → CSV行の索引。同じ地点番号が複数行ある(キャンセル後の作り直しなど)ときは
+ * マッチングOK日がある行 → 解約・キャンセルでない行 → 申込日が新しい行 の順で優先する(要望: OK日がある方を優先)。
+ */
+export function pointIndex(lite: CsvLite[]): Map<string, CsvLite> {
+  const score = (c: CsvLite) => (dayOf(c.values['マッチングOK日']) ? 4 : 0) + (DEAD.includes(nz(c.values['申込ステイタス'])) ? 0 : 2);
+  const m = new Map<string, CsvLite>();
+  for (const c of lite) {
+    const k = pk(c.supplyPointNo);
+    if (!k) continue;
+    const cur = m.get(k);
+    if (!cur || score(c) > score(cur) || (score(c) === score(cur) && nz(c.values['申込日']) > nz(cur.values['申込日']))) m.set(k, c);
+  }
+  return m;
+}
+
 /** CSVの1行から状態を決める。マッチングOK日あり=済み / エラー内容あり=エラー / それ以外=待ち */
 export function stateOf(c: CsvLite): 'error' | 'wait' | 'done' {
   if (dayOf(c.values['マッチングOK日'])) return 'done';
@@ -127,7 +145,7 @@ class MatchingService {
     for (const c of lite) byApp.set(c.applicationNo, [...(byApp.get(c.applicationNo) ?? []), c]);
     const idx = {
       byCode: new Map(lite.map((c) => [c.contractCode, c])),
-      byPoint: new Map(lite.filter((c) => pk(c.supplyPointNo)).map((c) => [pk(c.supplyPointNo), c])),
+      byPoint: pointIndex(lite),
       byApp,
     };
     const diag = { total: ets.length, byCode: 0, byPoint: 0, byApp: 0, none: 0, noneWithEc: 0, noneWithPoint: 0, noneWithApp: 0, okDay: 0 };
